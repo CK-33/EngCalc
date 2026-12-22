@@ -1,0 +1,46 @@
+{
+  "module": "M04",
+  "base_commit": "6c32b50",
+  "files": [
+    {
+      "path": "engcalc/protection.py",
+      "size_bytes": 13847,
+      "sha256": "926ce3791ab54fee785a7f5e199d45de1a159085027f095190c2c3dbfeae0621"
+    },
+    {
+      "path": "tests/test_protection.py",
+      "size_bytes": 2944,
+      "sha256": "58ac21df4a8190621df390a4d1efb0d1036c5db461be69f6b38d9eb5c06d3760"
+    },
+    {
+      "path": "notebooks/04_protection.ipynb",
+      "size_bytes": 3582,
+      "sha256": "ddb1f1b2295236bc025c2619ef5c4d448658de331eff716ef42201315b8d80af"
+    },
+    {
+      "path": "docs/decisoes/005_gemini_protecao_disjuntor_bt.md",
+      "size_bytes": 2315,
+      "sha256": "fe26963dcdf6e9bc4398d84101190a5b5411af1a0ee3f9bad1363fd63a07113e"
+    },
+    {
+      "path": "docs/STATUS.md",
+      "size_bytes": 1976,
+      "sha256": "241bd4b159e4b3c52d9bb2fa5ec06367600cd0ac96451cc0906e3fded560addb"
+    },
+    {
+      "path": "docs/previsoes.md",
+      "size_bytes": 2743,
+      "sha256": "14645cce587778c2f8f2260d5d85cb417dfb1c8658ded84ffac756dd388b8f42"
+    },
+    {
+      "path": "docs/EngCalc_Relatorio_M04.pdf",
+      "size_bytes": 334333,
+      "sha256": "b95403c030c25d647afb7eedadeb289636ba202627b08595e35887995f4c3594"
+    },
+    {
+      "path": "docs/PROMPT_DEPLOY_M04.md",
+      "size_bytes": 1933,
+      "sha256": "ace63c68ee8c533dbc7d67d18fa82f7a03dbbd139fd73983458f960c36432355"
+    }
+  ]
+}

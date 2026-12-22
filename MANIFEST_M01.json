@@ -1,0 +1,51 @@
+{
+  "module": "M01",
+  "base_commit": "e81101d",
+  "files": [
+    {
+      "path": "data/cabo_bt_prysmian_b1_pvc.csv",
+      "size_bytes": 430,
+      "sha256": "c747008b3acd51cf2e31ededc908727dec13c3051c9adbdf2f81d2eed0508047"
+    },
+    {
+      "path": "engcalc/conductor.py",
+      "size_bytes": 13155,
+      "sha256": "aebf7e0d1333e7068e3fd5ce2d884f46b18d8f929501de65e1e93b51b8fdb7c3"
+    },
+    {
+      "path": "tests/test_conductor.py",
+      "size_bytes": 4492,
+      "sha256": "2ba8621c9a592e06d32182b4556ca3f8f26ccc72cb125a9b592d040acc40e98b"
+    },
+    {
+      "path": "notebooks/01_conductor.ipynb",
+      "size_bytes": 3454,
+      "sha256": "e25749655df5ac79ddd55f909761a6f3c9f448be49e67cac14e3f43fec310caf"
+    },
+    {
+      "path": "docs/decisoes/002_gemini_condutor_bt.md",
+      "size_bytes": 2863,
+      "sha256": "f0a0d0468e2f852482eff8b38c37d1043e2d9e554bec521c945c7e7c164dc220"
+    },
+    {
+      "path": "docs/STATUS.md",
+      "size_bytes": 1310,
+      "sha256": "c3bb8d02acaae65e1050e5bb61bccdd1abb0760d0e2482f3dece373c263549e6"
+    },
+    {
+      "path": "docs/previsoes.md",
+      "size_bytes": 938,
+      "sha256": "1f94ebb869c0de784ed045ed305b7ee69a3ee610f769b96ecd20db991ca66dec"
+    },
+    {
+      "path": "docs/EngCalc_Relatorio_M01.pdf",
+      "size_bytes": 170729,
+      "sha256": "40c3d63bb3ac3d104e4ef557ce26be5576a5230d4df40945f38a248ffb8307cc"
+    },
+    {
+      "path": "docs/PROMPT_DEPLOY_M01.md",
+      "size_bytes": 1841,
+      "sha256": "dab0dd786bfa2b403ae7c5beacc1f1e7a767c9d76c714538f23de45feb293686"
+    }
+  ]
+}

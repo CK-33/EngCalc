@@ -1,0 +1,46 @@
+{
+  "module": "M03",
+  "base_commit": "8e253c2",
+  "files": [
+    {
+      "path": "engcalc/motor_start.py",
+      "size_bytes": 22375,
+      "sha256": "94f0ae5a74ddd53afd35e9ec1e84cd22e8fc2f7e70c6ed6733132aef7130d7df"
+    },
+    {
+      "path": "tests/test_motor_start.py",
+      "size_bytes": 4110,
+      "sha256": "1d8835671afe50fd5ac1608f82a638edd22b6d36d8120479cbf91a0710b80514"
+    },
+    {
+      "path": "notebooks/03_motor_start.ipynb",
+      "size_bytes": 5695,
+      "sha256": "94f347413f2cad2a1877ca5ca23d0964cc1436c467d7ad852ddbf9731a98d690"
+    },
+    {
+      "path": "docs/decisoes/004_gemini_partida_estatica_bt.md",
+      "size_bytes": 2605,
+      "sha256": "a324653d556b7d1f70a0f9aa92324d60f9b96e9860c39579392f67f612029dd4"
+    },
+    {
+      "path": "docs/STATUS.md",
+      "size_bytes": 1637,
+      "sha256": "2f7bed91730c72b35736232c94e3456c8481ab6e5eaf496c7c5f83ca36167317"
+    },
+    {
+      "path": "docs/previsoes.md",
+      "size_bytes": 2162,
+      "sha256": "a18f8b0f4f023991690a06a294e3a4ad3949d7cde1f6ef508cb1530a0061031f"
+    },
+    {
+      "path": "docs/EngCalc_Relatorio_M03.pdf",
+      "size_bytes": 361632,
+      "sha256": "62170376457da5920b00618dfbb2a52f4048befce7f25516d5cdfacffe306f77"
+    },
+    {
+      "path": "docs/PROMPT_DEPLOY_M03.md",
+      "size_bytes": 1948,
+      "sha256": "4c4ddf7e05b6230939c73d7f79a46c8bc2f7d3c91c972196135bdf2e71c49ca7"
+    }
+  ]
+}

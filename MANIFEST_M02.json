@@ -1,0 +1,46 @@
+{
+  "module": "M02",
+  "base_commit": "ba37629",
+  "files": [
+    {
+      "path": "engcalc/voltage_drop.py",
+      "size_bytes": 12475,
+      "sha256": "4977e7f36e32c5e7c8785f6f9992dba784ea391748a0b751995fd1143ca3d1fa"
+    },
+    {
+      "path": "tests/test_voltage_drop.py",
+      "size_bytes": 4279,
+      "sha256": "ccc8e0257af9e443dadb89db8ba78f9bd121835ee606c407165cce1276bdfbaf"
+    },
+    {
+      "path": "notebooks/02_voltage_drop.ipynb",
+      "size_bytes": 3463,
+      "sha256": "4ce06dc8535731b4201deee5931e639aa6035a5a1e161e6a7ae3d1ecf1b1ba83"
+    },
+    {
+      "path": "docs/decisoes/003_gemini_queda_tensao_bt.md",
+      "size_bytes": 2437,
+      "sha256": "2c3670ff3fa9a8849a1bf8afb09c47cfe45a914fdf4e570c366a61331b0ac6be"
+    },
+    {
+      "path": "docs/STATUS.md",
+      "size_bytes": 1224,
+      "sha256": "e57030e9a976c292d1473f72da4be04c684672236d3db3bd1545f02cc08b067a"
+    },
+    {
+      "path": "docs/previsoes.md",
+      "size_bytes": 1460,
+      "sha256": "a72f474cf5659a9ea62133c120465c6a53e679772b195a302f0a20cf6adab342"
+    },
+    {
+      "path": "docs/EngCalc_Relatorio_M02.pdf",
+      "size_bytes": 250479,
+      "sha256": "d31851bcde6e157275ae3846d5abd5d0ff7c54b6a80255229da83148ba46e2e5"
+    },
+    {
+      "path": "docs/PROMPT_DEPLOY_M02.md",
+      "size_bytes": 1882,
+      "sha256": "4ab110b200f17fcf9de7282b6b189202c1dcf200e28948429d4ee54b675a0ee3"
+    }
+  ]
+}

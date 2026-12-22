@@ -1,0 +1,31 @@
+{
+  "module": "M00",
+  "base_commit": "none",
+  "files": [
+    {
+      "path": "engcalc/core.py",
+      "size_bytes": 8770,
+      "sha256": "914a216f6d3c4724fb97de2025c7b46ba0585d2873e1e3b4d106c868278951eb"
+    },
+    {
+      "path": "tests/test_core.py",
+      "size_bytes": 5931,
+      "sha256": "2648e87403b384f48699d58cfb740b651b9037132fddb123df5c1a4ee0a3106e"
+    },
+    {
+      "path": "docs/decisoes/001_gemini_escopo_v1_e_contrato.md",
+      "size_bytes": 3356,
+      "sha256": "0f8e7fec7f1fdd542aedec7798567863c3f3ded819dd24d2331f535a06878d56"
+    },
+    {
+      "path": "docs/STATUS.md",
+      "size_bytes": 1204,
+      "sha256": "21b9eebc54d763b6c60cb14809a9ce281f46530632997d3bea006ad7003f764b"
+    },
+    {
+      "path": "docs/PROMPT_DEPLOY_M00.md",
+      "size_bytes": 1963,
+      "sha256": "d854f60c484a3a66f9fe896355930e102fcb1f35225daa06475b8909f1bb0457"
+    }
+  ]
+}

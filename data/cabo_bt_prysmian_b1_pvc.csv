@@ -1,0 +1,10 @@
+# Fonte: Guia de dimensionamento de cabos para baixa tensao, Prysmian Rev. 9 (2020),
+# Tab. 7 ("tabela 36 da ABNT NBR 5410:2004", fonte secundaria - a confirmar na norma).
+# Condicoes: cobre, PVC 70 C, metodo B1, 3 condutores carregados, theta_0 = 30 C.
+# Data de registro: 2026-12-21
+# Unidades da fonte: secao em mm2, ampacidade em A (conversao para SI na fronteira).
+section_mm2,ampacity_a
+2.5,21.0
+4.0,28.0
+6.0,36.0
+10.0,50.0

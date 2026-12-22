@@ -1,0 +1,41 @@
+{
+  "module": "M05",
+  "base_commit": "post-M04",
+  "files": [
+    {
+      "path": "ui/presenters.py",
+      "size_bytes": 13947,
+      "sha256": "3ad24eb0375adb5f767daa0f1b3755c5a7d6cae34087528f512b6c47492ff99d"
+    },
+    {
+      "path": "app/streamlit_app.py",
+      "size_bytes": 9700,
+      "sha256": "74cca816ced9ba20e82506557adb1c9f3d1bc841ef2f2b160c40dcb9f9bac8fb"
+    },
+    {
+      "path": "tests/test_ui.py",
+      "size_bytes": 1978,
+      "sha256": "1b547e42714a55d7720664e367acb73b9fcfe386a893673e59879890f96eeb04"
+    },
+    {
+      "path": "docs/decisoes/006_gemini_interface_streamlit.md",
+      "size_bytes": 1590,
+      "sha256": "38be0f6f38ae57a0f1d2c4b354f5f0c75ec4bee846c33d973e20f3574e93e03f"
+    },
+    {
+      "path": "docs/STATUS.md",
+      "size_bytes": 1535,
+      "sha256": "b4eace9aef6ec62124eb5aa77a260bc5b8b73e433568f98713d4cf782a7d1e57"
+    },
+    {
+      "path": "docs/EngCalc_Relatorio_M05.pdf",
+      "size_bytes": 169675,
+      "sha256": "af10fd226b33810916645b962e16e8ba40c620053d48a0cd52d4abe488854d73"
+    },
+    {
+      "path": "docs/PROMPT_DEPLOY_M05.md",
+      "size_bytes": 1911,
+      "sha256": "bdcc9f6325e200a91ba411d57226d6f94351a12c48abcc3f802387d2c4175780"
+    }
+  ]
+}
