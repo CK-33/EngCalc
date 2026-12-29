@@ -119,11 +119,11 @@ def get_voltage_regime_options() -> tuple[VoltageRegimeOption, ...]:
         VoltageRegimeOption(
             key="mt",
             label="Média Tensão (MT)",
-            standard="ABNT NBR 14039 (próxima etapa)",
-            available=False,
+            standard="ABNT NBR 14039:2003 (1,0 a 36,2 kV)",
+            available=True,
             summary=(
-                "Planejado para a v2: ramais e motores de média tensão com "
-                "auditoria dedicada da NBR 14039."
+                "Alimentadores e cargas MT: condutor pela Tabela 28 "
+                "(Cu XLPE/EPR 90 °C), fatores das Tabelas 32–36 e PE (Tab. 44)."
             ),
         ),
     )
@@ -1022,3 +1022,72 @@ def extract_curve_points(
         else:
             currents.append(float(pt.get("i_a", 0.0)))
     return ts, currents
+
+
+def get_mt_catalog_entries() -> tuple[CatalogEntry, ...]:
+    """Lista os módulos disponíveis em média tensão e próximas etapas."""
+
+    return (
+        CatalogEntry(
+            "2.1",
+            "Dimensionamento de condutor (MT)",
+            "Média tensão",
+            True,
+            "Tabela 28 (Cu XLPE/EPR 90 °C), Tab. 32–36, 6.2.3 e Tab. 44.",
+        ),
+        CatalogEntry(
+            "2.2",
+            "Queda de tensão MT",
+            "Média tensão",
+            False,
+            "Limite de 5% em regime permanente (6.2.7.1) — próxima etapa.",
+        ),
+        CatalogEntry(
+            "2.3",
+            "Proteção e curto-circuito MT",
+            "Média tensão",
+            False,
+            "Regra 300 kVA (5.3.1), Icc_min e PE adiabático — próxima etapa.",
+        ),
+    )
+
+
+def build_mt_conductor_result(
+    design_current_a: float,
+    line_voltage_kv: float = 13.8,
+    method: str = "E",
+    insulation: str = "XLPE 90 °C",
+    ambient_temp_c: int = 30,
+    grouping_factor: float = 1.0,
+    soil_resistivity_k_m_w: float = 2.5,
+) -> CalculationResult:
+    """Executa o módulo 2.1 (Condutor MT — ABNT NBR 14039:2003)."""
+
+    from engcalc.mt_conductor import size_mt_conductor
+
+    return size_mt_conductor(
+        design_current_a=design_current_a,
+        line_voltage_kv=line_voltage_kv,
+        method=method,
+        insulation=insulation,
+        ambient_temp_c=ambient_temp_c,
+        grouping_factor=grouping_factor,
+        soil_resistivity_k_m_w=soil_resistivity_k_m_w,
+    )
+
+
+def extract_mt_conductor_metrics(
+    result: CalculationResult,
+) -> dict[str, float]:
+    """Extrai métricas principais do resultado 2.1 (Condutor MT)."""
+
+    d = _derived_map(result)
+    return {
+        "section_mm2": d["S_selecionada"],
+        "iz_tab_a": d["Iz_tabela"],
+        "iz_corr_a": d["Iz_corrigida"],
+        "ib_equiv_a": d["Ib_equivalente"],
+        "f_comb": d["F_combinado"],
+        "margin_a": d["Folga_termica"],
+        "pe_min_mm2": d["PE_minimo"],
+    }

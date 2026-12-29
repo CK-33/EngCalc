@@ -25,6 +25,7 @@ from ui.presenters import (
     build_conductor_result,
     build_motor_start_bundle,
     build_motorlab_handoff_bundle,
+    build_mt_conductor_result,
     build_protection_result,
     build_voltage_drop_result,
     compute_schematic_it_curve,
@@ -33,6 +34,7 @@ from ui.presenters import (
     extract_curve_points,
     extract_impedance_drop_breakdown,
     extract_motor_start_metrics,
+    extract_mt_conductor_metrics,
     extract_protection_metrics,
     extract_voltage_drop_metrics,
     format_eng_value,
@@ -40,6 +42,7 @@ from ui.presenters import (
     format_status_badge,
     get_catalog_entries,
     get_conductor_table_bounds,
+    get_mt_catalog_entries,
     get_nbr5410_warnings,
     get_voltage_regime_options,
     handoff_scenarios_to_rows,
@@ -192,7 +195,7 @@ def _page_regime_selector() -> None:
                 st.caption(opt.standard)
                 st.write(opt.summary)
                 btn_label = (
-                    "Abrir Baixa Tensão" if opt.available else "Ver escopo de MT"
+                    "Abrir Média Tensão" if opt.key == "mt" else "Abrir Baixa Tensão"
                 )
                 if st.button(btn_label, key=f"select_{opt.key}", width="stretch"):
                     st.session_state["voltage_regime"] = opt.key
@@ -838,6 +841,201 @@ def _page_motor_start_unified() -> None:
         _page_motorlab_handoff()
 
 
+def _page_mt_conductor() -> None:
+    from engcalc.mt_conductor import (
+        MT_BURIED_METHODS,
+        MT_METHODS,
+        MT_NOMINAL_VOLTAGES_KV,
+        MT_SOIL_RESISTIVITY_FG,
+        MT_TEMP_CORR_AIR,
+        MT_TEMP_CORR_SOIL,
+        get_mt_table_bounds,
+        mt_design_current_a,
+    )
+
+    st.title("Dimensionamento de condutor (MT)")
+    st.caption(
+        "Critério térmico em regime permanente (Cu, XLPE/EPR 90 °C, "
+        "Tabela 28) — ABNT NBR 14039:2003 (1,0 a 36,2 kV)."
+    )
+
+    with st.sidebar:
+        st.subheader("Seções MT")
+        st.radio(
+            "Navegação MT",
+            ["2.1 Condutor MT"],
+            label_visibility="collapsed",
+        )
+        st.subheader("Parâmetros do alimentador MT")
+        input_mode = st.radio(
+            "Entrada da carga",
+            ["Por corrente (Ib)", "Por potência (kVA)"],
+            horizontal=True,
+        )
+        v_kv = st.selectbox(
+            "Tensão nominal de linha (kV)",
+            options=list(MT_NOMINAL_VOLTAGES_KV),
+            index=3,
+            format_func=lambda v: f"{format_ptbr_number(v, 2)} kV",
+            help="NBR 14039:2003, 4.2.5.2 (p. 8).",
+        )
+        if input_mode == "Por corrente (Ib)":
+            ib_a = st.number_input(
+                "Corrente de projeto Ib (A)",
+                min_value=0.1,
+                value=50.0,
+                step=5.0,
+            )
+        else:
+            s_kva = st.number_input(
+                "Potência aparente trifásica (kVA)",
+                min_value=1.0,
+                value=1000.0,
+                step=50.0,
+            )
+            ib_a = mt_design_current_a(s_kva, v_kv)
+            st.caption(f"Ib calculado: **{format_ptbr_number(ib_a, 2)} A**")
+
+        insulation = st.selectbox(
+            "Isolação do cabo",
+            ["XLPE 90 °C", "EPR 90 °C", "PVC 70 °C"],
+            help="Acima de 3,6/6 kV, PVC/PE é proibido (6.2.3.5, p. 30).",
+        )
+        method = st.selectbox(
+            "Método de referência (Tabela 25)",
+            options=list(MT_METHODS.keys()),
+            index=4,
+            format_func=lambda m: f"{m} — {MT_METHODS[m]}",
+        )
+        is_buried = method in MT_BURIED_METHODS
+        temps = (
+            list(MT_TEMP_CORR_SOIL.keys())
+            if is_buried
+            else list(MT_TEMP_CORR_AIR.keys())
+        )
+        default_t = 20 if is_buried else 30
+        amb_t = st.selectbox(
+            "Temperatura ambiente (°C)",
+            options=temps,
+            index=temps.index(default_t),
+            help="Tabela 32 (p. 40): ref. 30 °C ar / 20 °C solo.",
+        )
+        if is_buried:
+            rho = st.selectbox(
+                "Resistividade térmica do solo (K·m/W)",
+                options=list(MT_SOIL_RESISTIVITY_FG.keys()),
+                index=3,
+                help="Tabela 33 (p. 40): ref. 2,5 K·m/W.",
+            )
+        else:
+            rho = 2.5
+        fa = st.number_input(
+            "Fator de agrupamento (FA)",
+            min_value=0.1,
+            max_value=1.0,
+            value=1.0,
+            step=0.02,
+            help="Tabelas 35–38 (p. 41–45): 1,00 para circuito único.",
+        )
+
+    try:
+        res = build_mt_conductor_result(
+            design_current_a=ib_a,
+            line_voltage_kv=v_kv,
+            method=method,
+            insulation=insulation,
+            ambient_temp_c=int(amb_t),
+            grouping_factor=fa,
+            soil_resistivity_k_m_w=rho,
+        )
+    except ValueError as exc:
+        min_s, max_s, max_iz = get_mt_table_bounds(method)
+        st.error(f"Não foi possível selecionar uma seção única MT: {exc}")
+        st.info(
+            f"Tabela 28 (método {method}, Cu XLPE/EPR 90 °C): "
+            f"{format_ptbr_number(min_s, 0)} a {format_ptbr_number(max_s, 0)} "
+            f"mm² (até {format_ptbr_number(max_iz, 0)} A). "
+            "Considere condutores em paralelo ou outro método."
+        )
+        return
+
+    metrics = extract_mt_conductor_metrics(res)
+    _render_verdict_banner(res)
+
+    tab_res, tab_audit, tab_guide = st.tabs(
+        ["Resultados", "Auditoria e relatório", "Como funciona?"]
+    )
+    with tab_res:
+        c1, c2, c3, c4 = st.columns(4)
+        c1.metric(
+            "Seção selecionada",
+            f"{format_ptbr_number(metrics['section_mm2'], 0)} mm²",
+        )
+        c2.metric(
+            "Ampacidade corrigida",
+            f"{format_ptbr_number(metrics['iz_corr_a'], 2)} A",
+        )
+        c3.metric(
+            "Corrente equivalente (Ib')",
+            f"{format_ptbr_number(metrics['ib_equiv_a'], 2)} A",
+        )
+        c4.metric(
+            "PE mínimo (Tab. 44)",
+            f"{format_ptbr_number(metrics['pe_min_mm2'], 1)} mm²",
+        )
+        if res.diagnostic and res.diagnostic.warnings:
+            for warn in res.diagnostic.warnings:
+                if "PROIBIDA" in warn:
+                    st.error(warn)
+                else:
+                    st.warning(warn)
+
+        fig, ax = _make_dark_figure((6.6, 2.5))
+        bars = ["Ib (projeto)", "Iz corrigida"]
+        vals = [ib_a, metrics["iz_corr_a"]]
+        colors = [
+            _ACCENT_BLUE,
+            _ACCENT_GREEN if metrics["iz_corr_a"] >= ib_a else _ACCENT_RED,
+        ]
+        ax.bar(bars, vals, color=colors, width=0.45)
+        ax.set_ylabel("Corrente (A)")
+        ax.set_title(
+            f"Folga térmica — MT {format_ptbr_number(v_kv, 2)} kV (método {method})",
+            fontsize=10,
+        )
+        fig.tight_layout()
+        st.pyplot(fig)
+
+        st.caption(
+            "Próximos módulos MT: "
+            + " · ".join(
+                f"{e.module_id} {e.title}"
+                for e in get_mt_catalog_entries()
+                if not e.available
+            )
+        )
+
+    with tab_audit:
+        _render_audit_tab(
+            res,
+            "2.1 Dimensionamento de condutor (MT)",
+            "2_1_condutor_mt",
+            res.diagnostic.warnings if res.diagnostic else (),
+        )
+
+    with tab_guide:
+        st.markdown(
+            r"""
+            - **Fórmula:** $I_b' = I_b / (F_T \cdot F_A \cdot F_R)$
+            - **Tabela 28 (p. 36):** cobre, XLPE/EPR 90 °C, <= 8,7/15 kV.
+            - **Restrições (6.2.3, p. 30):** acima de 3,6/6 kV exige campo
+              radial e proíbe PVC/PE termoplástico.
+            - **Curto-circuito (6.2.6, p. 41):** a NBR 14039 não traz tabela
+              de `k` para fase MT — use catálogo do fabricante.
+            """
+        )
+
+
 def main() -> None:
     st.set_page_config(
         page_title="EngCalc — Auditoria Elétrica",
@@ -855,7 +1053,7 @@ def main() -> None:
             st.rerun()
 
     if regime == "mt":
-        _page_medium_tension_placeholder()
+        _page_mt_conductor()
         return
 
     pages = {

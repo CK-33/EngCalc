@@ -24,3 +24,10 @@
 - `ui/diagrams.py` e `ui/presenters.py`: SVG unifilar genérico, lista comercial padronizada de disjuntores, bounds da tabela e aviso FS calculado pela corrente real.
 - `tests/test_ui.py`: 15/15 testes passando no sandbox (incluindo 30,2 A -> 16,0 mm², 80 A, 150 A, SVG genérico e sugestão comercial).
 - ADR: `docs/decisoes/011_gemini_bt_generico_tab36_e_protecao.md`.
+
+## M11 — v2 Módulo 2.1: Condutor MT (ABNT NBR 14039:2003, 2026-12-29)
+- `data/cabo_mt_nbr14039_tab28_cu.csv`: Tabela 28 completa (Cu, XLPE/EPR 90 °C, <= 8,7/15 kV, 10–1000 mm², métodos A–I).
+- `engcalc/mt_conductor.py`: cálculo genérico (por `Ib` ou `kVA`), Tabelas 32/33/44, trava `6.2.3.5` (proibição PVC/PE > 3,6/6 kV) e marcação `nao_verificado` para `6.2.3.3` e `6.2.6`.
+- `ui/presenters.py` e `app/streamlit_app.py`: seletor **Média Tensão** habilitado com página `2.1 Condutor MT` (Resultados, Auditoria e Como funciona?).
+- Testes no sandbox: `8/8` (`test_mt_conductor.py`) + `15/15` (`test_ui.py`) = **`23/23 PASSED`**.
+- ADR: `docs/decisoes/012_gemini_condutor_mt_nbr14039.md`.

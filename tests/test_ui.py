@@ -48,7 +48,7 @@ def test_voltage_regime_options_bt_available_mt_planned() -> None:
     opts = get_voltage_regime_options()
     assert [o.key for o in opts] == ["bt", "mt"]
     assert opts[0].available is True
-    assert opts[1].available is False
+    assert opts[1].available is True
 
 
 def test_all_sections_have_como_funciona_guide_without_placeholders() -> None:
