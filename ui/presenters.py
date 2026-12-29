@@ -835,10 +835,10 @@ def default_motorlab_sample_json() -> str:
                 "i2t_margin_hot_pct": _q(25.0, "%"),
                 "max_consecutive_cold_starts": 3,
                 "curve_i_of_t": [
-                    {"t_s": 0.0, "i_a": 130.0},
-                    {"t_s": 0.15, "i_a": 118.0},
-                    {"t_s": 0.30, "i_a": 88.0},
-                    {"t_s": 0.45, "i_a": 15.2},
+                    {"t_s": 0.0, "i_line_a": 130.0},
+                    {"t_s": 0.15, "i_line_a": 118.0},
+                    {"t_s": 0.30, "i_line_a": 88.0},
+                    {"t_s": 0.45, "i_line_a": 15.2},
                 ],
             },
             {
@@ -852,10 +852,10 @@ def default_motorlab_sample_json() -> str:
                 "i2t_margin_hot_pct": _q(40.0, "%"),
                 "max_consecutive_cold_starts": 2,
                 "curve_i_of_t": [
-                    {"t_s": 0.0, "i_a": 48.0},
-                    {"t_s": 0.60, "i_a": 41.0},
-                    {"t_s": 0.90, "i_a": 54.0},
-                    {"t_s": 1.10, "i_a": 15.2},
+                    {"t_s": 0.0, "i_line_a": 48.0},
+                    {"t_s": 0.60, "i_line_a": 41.0},
+                    {"t_s": 0.90, "i_line_a": 54.0},
+                    {"t_s": 1.10, "i_line_a": 15.2},
                 ],
             },
         ],
@@ -941,3 +941,23 @@ def scenarios_to_rows(
         }
         for s in scenarios
     ]
+
+
+def extract_curve_points(
+    curve_i_of_t: list[dict[str, float]] | tuple[dict[str, float], ...],
+) -> tuple[list[float], list[float]]:
+    """Extrai `(tempos_s, correntes_a)` de `curve_i_of_t` (MotorLab v1).
+
+    Prioriza `i_line_a` (contrato real do MotorLab) com fallback para `i_a`
+    para compatibilidade com payloads sintéticos anteriores.
+    """
+
+    ts: list[float] = []
+    currents: list[float] = []
+    for pt in curve_i_of_t:
+        ts.append(float(pt.get("t_s", 0.0)))
+        if "i_line_a" in pt:
+            currents.append(float(pt["i_line_a"]))
+        else:
+            currents.append(float(pt.get("i_a", 0.0)))
+    return ts, currents

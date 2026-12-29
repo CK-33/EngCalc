@@ -29,6 +29,7 @@ from ui.presenters import (
     compute_schematic_it_curve,
     default_motorlab_sample_json,
     extract_conductor_metrics,
+    extract_curve_points,
     extract_impedance_drop_breakdown,
     extract_motor_start_metrics,
     extract_protection_metrics,
@@ -447,7 +448,7 @@ def _page_voltage_drop() -> None:
 
 
 def _page_motor_start() -> None:
-    st.title("Partida de motor (estática)")
+    st.subheader("Cálculo estático — rotor bloqueado")
     st.caption(
         "Queda na partida direta, diagnóstico do gargalo entre rede, trafo e "
         "cabo e comparação de métodos — ABNT NBR 5410:2004, 6.5.1.3.3."
@@ -545,7 +546,7 @@ def _page_motor_start() -> None:
 
 
 def _page_motorlab_handoff() -> None:
-    st.title("Importação dinâmica (MotorLab v1)")
+    st.subheader("Importação dinâmica — contrato MotorLab v1")
     st.caption(
         "Valida resultados dinâmicos exportados em JSON no schema "
         "`motorlab.engcalc_contract.v1` com salvaguardas explícitas de "
@@ -603,8 +604,7 @@ def _page_motorlab_handoff() -> None:
         )
         active_sc = next(s for s in handoff.scenarios if s.method_label == chosen)
         if active_sc.curve_i_of_t:
-            ts = [pt.get("t_s", 0.0) for pt in active_sc.curve_i_of_t]
-            cur = [pt.get("i_a", 0.0) for pt in active_sc.curve_i_of_t]
+            ts, cur = extract_curve_points(active_sc.curve_i_of_t)
             fig, ax = _make_dark_figure((6.8, 2.7))
             ax.plot(ts, cur, marker="o", linewidth=2.2, color=_ACCENT_BLUE)
             ax.set_xlabel("Tempo (s)")
@@ -750,6 +750,28 @@ def _page_protection() -> None:
         _render_guide_tab("1.4")
 
 
+def _page_motor_start_unified() -> None:
+    st.title("Partida de motor (BT)")
+    mode = st.radio(
+        "Modo de análise",
+        ["Estática (EngCalc)", "Dinâmica (MotorLab)"],
+        horizontal=True,
+        key="motor_start_mode",
+    )
+    if mode == "Estática (EngCalc)":
+        st.caption(
+            "Triagem rápida de instalação no rotor bloqueado "
+            "(Z_rede + Z_trafo + Z_cabo) e diagnóstico de gargalo."
+        )
+        _page_motor_start()
+    else:
+        st.caption(
+            "Importa simulação dinâmica no tempo (MotorLab v1) e cruza "
+            "queda de tensão e I²t de linha com os limites do cabo local."
+        )
+        _page_motorlab_handoff()
+
+
 def main() -> None:
     st.set_page_config(
         page_title="EngCalc — Auditoria Elétrica",
@@ -774,8 +796,7 @@ def main() -> None:
         "Visão Geral": _page_overview,
         "1.1 Condutor BT": _page_conductor,
         "1.2 Queda de Tensão": _page_voltage_drop,
-        "1.3 Partida Estática": _page_motor_start,
-        "1.3d Importação Dinâmica": _page_motorlab_handoff,
+        "1.3 Partida de Motor": _page_motor_start_unified,
         "1.4 Proteção e Disjuntor": _page_protection,
     }
     choice = st.sidebar.radio("Seções", list(pages.keys()))

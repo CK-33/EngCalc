@@ -18,6 +18,7 @@ from ui.presenters import (
     compute_schematic_it_curve,
     default_motorlab_sample_json,
     extract_conductor_metrics,
+    extract_curve_points,
     extract_impedance_drop_breakdown,
     extract_motor_start_metrics,
     extract_protection_metrics,
@@ -180,3 +181,18 @@ def test_motorlab_handoff_bundle_and_rows() -> None:
     rows = handoff_scenarios_to_rows(checks)
     assert len(rows) == 2
     assert rows[1]["I²t motor (quente)"] == "Não verificado"
+
+
+def test_extract_curve_points_reads_i_line_a_and_legacy_i_a() -> None:
+    import json
+
+    sample = json.loads(default_motorlab_sample_json())
+    first_curve = sample["scenarios"][0]["curve_i_of_t"]
+    assert "i_line_a" in first_curve[0]
+    ts, cur = extract_curve_points(first_curve)
+    assert ts[0] == 0.0
+    assert cur[0] == 130.0
+
+    ts_leg, cur_leg = extract_curve_points([{"t_s": 0.2, "i_a": 99.5}])
+    assert ts_leg == [0.2]
+    assert cur_leg == [99.5]
