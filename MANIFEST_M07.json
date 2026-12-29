@@ -1,0 +1,52 @@
+{
+  "module": "M07",
+  "title": "Refatoracao UX, auditoria visivel, tema escuro, Como funciona por secao e fix 1.1",
+  "base": "27d60e5 (M06)",
+  "files": [
+    {
+      "path": ".streamlit/config.toml",
+      "size_bytes": 154,
+      "sha256": "4cc69decc717f005cb3e2905d76e919607713317c104432c3baf2af270a09ca8"
+    },
+    {
+      "path": "ui/guides.py",
+      "size_bytes": 12598,
+      "sha256": "433f7ae4198855ac4457f84f906b6d105f518433913bd243542af5370555138c"
+    },
+    {
+      "path": "ui/presenters.py",
+      "size_bytes": 26180,
+      "sha256": "f2886e2e7810f0a4ad2e6fac67ac9756e60343009bc2f00139089f110b6fb31a"
+    },
+    {
+      "path": "app/streamlit_app.py",
+      "size_bytes": 20467,
+      "sha256": "77d3f7b95d3cc6b96042195ea6a6849da8b66e84ca89eff5f15b95f0c4a631b9"
+    },
+    {
+      "path": "tests/test_ui.py",
+      "size_bytes": 3860,
+      "sha256": "1875a96501774beddf3c74adc5474f68b69abdb11a396df69ed14dcc8e5c6564"
+    },
+    {
+      "path": "tests/test_smoke.py",
+      "size_bytes": 383,
+      "sha256": "58da4a3b0f8816ab61f2dfe5a9b0bee8728bdf3711dbd2521c378e91f68adfc6"
+    },
+    {
+      "path": "docs/decisoes/008_gemini_ux_auditoria_streamlit.md",
+      "size_bytes": 1894,
+      "sha256": "90c85a30a0d82a1ab63da4f328663153b757f2b6f1d4ebeb429fca9e60a65edd"
+    },
+    {
+      "path": "docs/STATUS.md",
+      "size_bytes": 1692,
+      "sha256": "f082a97a69cd192a3a20007c8f3f313638fb663d647f40c090d03e0270afe9e5"
+    },
+    {
+      "path": "docs/PROMPT_DEPLOY_M07.md",
+      "size_bytes": 1614,
+      "sha256": "e3868c8607296ea30114ba5a79d87bb7de531846eceb92b7463ed333c85a014c"
+    }
+  ]
+}

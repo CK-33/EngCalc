@@ -1,19 +1,18 @@
+"""Testes de fumaça da aplicação Streamlit (com timeout seguro no Windows)."""
+
+from __future__ import annotations
+
 from pathlib import Path
 
 from streamlit.testing.v1 import AppTest
 
 
-def test_imports():
-    import engcalc
-    import ui
-
-    assert engcalc is not None
-    assert ui is not None
+def test_import_engcalc() -> None:
+    import engcalc  # noqa: F401
 
 
-def test_app_abre():
+def test_app_abre() -> None:
     app = Path(__file__).parents[1] / "app" / "streamlit_app.py"
-    resultado = AppTest.from_file(str(app)).run()
-
-    assert not resultado.exception
-    assert any("n?o implementado" in item.value for item in resultado.markdown)
+    at = AppTest.from_file(str(app), default_timeout=15)
+    at.run(timeout=15)
+    assert not at.exception

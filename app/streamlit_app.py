@@ -1,17 +1,18 @@
-"""Interface Streamlit do EngCalc — Núcleo Elétrico BT v1 (M06).
+"""Interface Streamlit do EngCalc — Auditoria de Circuitos Elétricos BT.
 
-Separa apresentação (`app/`) da lógica testável (`ui/`) e dos cálculos de
-engenharia puros (`engcalc/`).
+Separa apresentação (`app/`), guias por seção (`ui/guides.py`), formatação e
+auditoria testável (`ui/presenters.py`) e cálculos puros (`engcalc/`).
 """
 
 from __future__ import annotations
 
-import matplotlib.pyplot as plt
-import numpy as np
+from typing import Any
+
 import streamlit as st
 
 from engcalc.core import CalculationResult
 from engcalc.voltage_drop import max_length_for_drop_m
+from ui.guides import get_section_guide
 from ui.presenters import (
     build_conductor_result,
     build_motor_start_bundle,
@@ -19,18 +20,52 @@ from ui.presenters import (
     build_protection_result,
     build_voltage_drop_result,
     default_motorlab_sample_json,
+    extract_conductor_metrics,
+    extract_motor_start_metrics,
+    extract_protection_metrics,
+    extract_voltage_drop_metrics,
+    format_eng_value,
+    format_ptbr_number,
     format_status_badge,
     get_catalog_entries,
     handoff_scenarios_to_rows,
+    render_markdown_audit_report,
     result_to_inputs_rows,
     result_to_verifications_rows,
     scenarios_to_rows,
+    summarize_verdict_pt,
 )
 
+_DARK_TEXT = "#E8EAED"
+_DARK_MUTED = "#A8B0BC"
+_DARK_GRID = "#343A46"
+_ACCENT_BLUE = "#5B8DEF"
+_ACCENT_GREEN = "#38A169"
+_ACCENT_RED = "#E05252"
+_ACCENT_TERRA = "#DD6B20"
 
-def _render_status_banner(result: CalculationResult) -> None:
-    label, kind = format_status_badge(result.status)
-    text = f"Status consolidado ({result.module_id}): **{label}**"
+
+def _make_dark_figure(figsize: tuple[float, float]) -> tuple[Any, Any]:
+    """Cria figura Matplotlib integrada ao tema escuro (lazy import)."""
+
+    import matplotlib.pyplot as plt
+
+    fig, ax = plt.subplots(figsize=figsize)
+    fig.patch.set_alpha(0.0)
+    ax.set_facecolor("#1D2026")
+    for spine in ax.spines.values():
+        spine.set_color(_DARK_GRID)
+    ax.tick_params(colors=_DARK_MUTED, labelsize=8.5)
+    ax.xaxis.label.set_color(_DARK_TEXT)
+    ax.yaxis.label.set_color(_DARK_TEXT)
+    ax.title.set_color(_DARK_TEXT)
+    ax.grid(alpha=0.35, color=_DARK_GRID, linestyle="-", linewidth=0.7)
+    return fig, ax
+
+
+def _render_verdict_banner(result: CalculationResult) -> None:
+    _, kind = format_status_badge(result.status)
+    text = summarize_verdict_pt(result)
     if kind == "success":
         st.success(text)
     elif kind == "warning":
@@ -41,190 +76,367 @@ def _render_status_banner(result: CalculationResult) -> None:
         st.info(text)
 
 
-def _render_result_details(result: CalculationResult) -> None:
-    _render_status_banner(result)
-    st.subheader("Verificações")
-    st.dataframe(result_to_verifications_rows(result), use_container_width=True)
+def _render_audit_tab(
+    result: CalculationResult, section_title: str, file_slug: str
+) -> None:
+    st.subheader("Verificações técnicas")
+    st.dataframe(
+        result_to_verifications_rows(result),
+        use_container_width=True,
+        hide_index=True,
+    )
 
-    with st.expander("Rastreabilidade das entradas e premissas"):
-        st.dataframe(result_to_inputs_rows(result), use_container_width=True)
+    st.subheader("Origem das entradas e premissas")
+    st.dataframe(
+        result_to_inputs_rows(result),
+        use_container_width=True,
+        hide_index=True,
+    )
 
     if result.diagnostic is not None:
         st.subheader("Diagnóstico")
-        st.write(f"**Gargalo principal:** `{result.diagnostic.bottleneck}`")
+        st.write(f"**Ponto de atenção principal:** `{result.diagnostic.bottleneck}`")
         for warn in result.diagnostic.warnings:
             st.warning(warn)
         for alt in result.diagnostic.alternatives:
             st.write(f"- {alt}")
 
-    with st.expander("Memorial passo a passo e limitações"):
-        for step in result.steps:
-            st.write(step)
-        st.caption("Limitações:")
-        for lim in result.limitations:
-            st.write(f"- {lim}")
+    st.subheader("Memorial de cálculo")
+    for step in result.steps:
+        st.write(f"- {step}")
+
+    st.subheader("Limitações desta verificação")
+    for lim in result.limitations:
+        st.write(f"- {lim}")
+
+    md_text = render_markdown_audit_report(result, section_title)
+    st.download_button(
+        label="Baixar relatório de auditoria (.md)",
+        data=md_text,
+        file_name=f"auditoria_{file_slug}.md",
+        mime="text/markdown",
+    )
+
+
+def _render_guide_tab(module_id: str) -> None:
+    guide = get_section_guide(module_id)
+    st.subheader(guide.title)
+    st.write(guide.summary)
+
+    st.markdown("#### Equações principais")
+    for label, latex, note in guide.equations:
+        st.markdown(f"**{label}**")
+        st.latex(latex)
+        if note:
+            st.caption(note)
+
+    st.markdown("#### O que esta seção verifica")
+    for item in guide.what_is_verified:
+        st.write(f"- {item}")
+
+    st.markdown("#### Origem esperada dos dados")
+    for item in guide.data_origins:
+        st.write(f"- {item}")
+
+    st.markdown("#### Limitações e cuidados")
+    for item in guide.limitations:
+        st.write(f"- {item}")
+
+    st.info(f"**Como auditar:** {guide.audit_hint}")
 
 
 def _page_overview() -> None:
-    st.title("EngCalc — Catálogo v1 (BT)")
+    st.title("EngCalc — Auditoria de Circuitos Elétricos")
     st.write(
-        "Cálculos de engenharia elétrica em baixa tensão com rastreabilidade "
-        "de origem (`catalogo`, `norma`, `assumida`). Motor base de referência: "
-        "**WEG W22 IR3 Premium 7,5 kW (`11407291`, 380 V, 15,2 A)**."
+        "Ferramenta de cálculo e verificação técnica em baixa tensão com "
+        "rastreabilidade explícita de origem (**Catálogo**, **Norma**, "
+        "**Medida** e **Assumida**). Cada seção traz sua própria aba "
+        "**Como funciona?** e um relatório de auditoria exportável."
     )
     st.info(
-        "Cláusulas da ABNT NBR 5410 seguem sinalizadas como *a confirmar na "
-        "norma*, e premissas provisórias de rede/disjuntor podem ser "
-        "refinadas com catálogos reais."
+        "Motor de referência atual: **WEG W22 IR3 Premium 7,5 kW (4P, 380 V, "
+        "15,2 A, código 11407291)**. Cláusulas da ABNT NBR 5410 seguem "
+        "sinalizadas para confirmação na edição vigente."
     )
     rows = [
         {
-            "Módulo": e.module_id,
-            "Cálculo": e.title,
+            "Seção": e.module_id,
+            "Verificação": e.title,
             "Escopo": e.scope,
             "Status": "Disponível" if e.available else "Planejado",
             "Resumo": e.note,
         }
         for e in get_catalog_entries()
     ]
-    st.dataframe(rows, use_container_width=True)
+    st.dataframe(rows, use_container_width=True, hide_index=True)
 
 
 def _page_conductor() -> None:
-    st.title("1.1 — Dimensionamento de Condutor (BT)")
-    c1, c2, c3, c4 = st.columns(4)
-    ib_a = c1.number_input("Ib (A)", min_value=0.1, value=15.2, step=0.5)
-    ft = c2.number_input("FT (temp.)", min_value=0.1, max_value=1.5, value=0.87)
-    fa = c3.number_input("FA (agrup.)", min_value=0.1, max_value=1.0, value=0.65)
-    s_min = c4.number_input("S_min (mm²)", min_value=1.5, value=2.5, step=0.5)
+    st.title("Dimensionamento de condutor (BT)")
+    st.caption(
+        "Critério térmico em regime permanente (cobre, PVC 70 °C, método B1) e "
+        "seção mínima para circuitos de força."
+    )
+    with st.sidebar:
+        st.subheader("Parâmetros do circuito")
+        ib_a = st.number_input(
+            "Corrente de projeto (A)",
+            min_value=0.1,
+            value=15.2,
+            step=0.5,
+            help="Corrente nominal do motor ou carga em regime permanente.",
+        )
+        ft = st.number_input(
+            "Fator de temperatura (FT)",
+            min_value=0.1,
+            max_value=1.5,
+            value=0.87,
+            help="Correção para temperatura ambiente (ex.: 40 °C → 0,87).",
+        )
+        fa = st.number_input(
+            "Fator de agrupamento (FA)",
+            min_value=0.1,
+            max_value=1.0,
+            value=0.65,
+            help="Correção pela quantidade de circuitos no mesmo conduto.",
+        )
+        s_min = st.number_input(
+            "Seção mínima de força (mm²)",
+            min_value=1.5,
+            value=2.5,
+            step=0.5,
+            help="Limite mínimo normativo para circuitos de força.",
+        )
 
     res = build_conductor_result(ib_a, ft, fa, s_min)
-    dmap = {d.name: d.value for d in res.derived}
-    m1, m2, m3 = st.columns(3)
-    m1.metric("Seção selecionada", f"{dmap['secao_mm2']:.1f} mm²")
-    m2.metric("Iz corrigida", f"{dmap['Iz_corr']:.2f} A")
-    m3.metric("Ib' (decisão)", f"{dmap['Ib_equiv']:.2f} A")
-    _render_result_details(res)
+    metrics = extract_conductor_metrics(res)
+    _render_verdict_banner(res)
+
+    tab_res, tab_audit, tab_guide = st.tabs(
+        ["Resultados", "Auditoria e relatório", "Como funciona?"]
+    )
+    with tab_res:
+        c1, c2, c3, c4 = st.columns(4)
+        c1.metric(
+            "Seção selecionada",
+            f"{format_ptbr_number(metrics['section_mm2'], 1)} mm²",
+        )
+        c2.metric(
+            "Ampacidade corrigida",
+            f"{format_ptbr_number(metrics['iz_corr_a'], 2)} A",
+        )
+        c3.metric(
+            "Corrente equivalente (Ib')",
+            f"{format_ptbr_number(metrics['ib_equiv_a'], 2)} A",
+        )
+        c4.metric(
+            "Fator combinado (FT×FA)",
+            format_ptbr_number(metrics["f_comb"], 3),
+        )
+        fig, ax = _make_dark_figure((6.6, 2.5))
+        bars = ["Ib (projeto)", "Iz corrigida"]
+        vals = [ib_a, metrics["iz_corr_a"]]
+        colors = [
+            _ACCENT_BLUE,
+            _ACCENT_GREEN if metrics["iz_corr_a"] >= ib_a else _ACCENT_RED,
+        ]
+        ax.bar(bars, vals, color=colors, width=0.45)
+        ax.set_ylabel("Corrente (A)")
+        ax.set_title("Folga térmica do condutor selecionado", fontsize=10)
+        fig.tight_layout()
+        st.pyplot(fig)
+
+    with tab_audit:
+        _render_audit_tab(res, "1.1 Dimensionamento de condutor (BT)", "1_1_condutor")
+
+    with tab_guide:
+        _render_guide_tab("1.1")
 
 
 def _page_voltage_drop() -> None:
-    st.title("1.2 — Queda de Tensão em Regime Permanente")
-    c1, c2, c3, c4 = st.columns(4)
-    ib_a = c1.number_input("Ib (A)", min_value=0.1, value=15.2, step=0.5)
-    v_l = c2.number_input("VL (V)", min_value=100.0, value=380.0, step=10.0)
-    length_m = c3.number_input("L (m)", min_value=1.0, value=80.0, step=5.0)
-    cos_phi = c4.number_input("cos φ", min_value=0.1, max_value=1.0, value=0.82)
-
-    c5, c6, c7, c8 = st.columns(4)
-    r_km = c5.number_input("R_ca (Ω/km)", min_value=0.0, value=3.69, step=0.1)
-    x_km = c6.number_input("X (Ω/km)", min_value=0.0, value=0.17, step=0.01)
-    lim_pct = c7.number_input("Limite (%)", min_value=0.5, value=4.0, step=0.5)
-    iz_corr = c8.number_input("Iz_corr opcional (A)", min_value=0.1, value=20.36)
+    st.title("Queda de tensão em regime permanente")
+    st.caption(
+        "Avalia a queda percentual no alimentador e os comprimentos máximos "
+        "para a corrente de projeto e para o limite térmico do cabo."
+    )
+    with st.sidebar:
+        st.subheader("Parâmetros do alimentador")
+        ib_a = st.number_input("Corrente de projeto (A)", min_value=0.1, value=15.2)
+        v_l = st.number_input("Tensão de linha (V)", min_value=100.0, value=380.0)
+        length_m = st.number_input("Comprimento do cabo (m)", min_value=1.0, value=80.0)
+        cos_phi = st.number_input(
+            "Fator de potência (cos φ)", min_value=0.1, max_value=1.0, value=0.82
+        )
+        r_km = st.number_input("Resistência CA (Ω/km)", min_value=0.0, value=3.69)
+        x_km = st.number_input("Reatância X (Ω/km)", min_value=0.0, value=0.17)
+        lim_pct = st.number_input("Limite de queda (%)", min_value=0.5, value=4.0)
+        iz_corr = st.number_input(
+            "Ampacidade corrigida (A)",
+            min_value=0.1,
+            value=20.36,
+            help="Usada para estimar o comprimento crítico L*.",
+        )
 
     res = build_voltage_drop_result(
         ib_a, v_l, length_m, cos_phi, r_km, x_km, lim_pct, iz_corr
     )
-    dmap = {d.name: d.value for d in res.derived}
-    m1, m2, m3 = st.columns(3)
-    m1.metric("ΔV", f"{dmap['delta_V_pct']:.2f}% ({dmap['delta_V']:.2f} V)")
-    m2.metric("L_max (Ib)", f"{dmap['L_max_Ib_m']:.1f} m")
-    m3.metric("L* (Iz_corr)", f"{dmap['L_star_Iz_corr_m']:.1f} m")
+    metrics = extract_voltage_drop_metrics(res)
+    _render_verdict_banner(res)
 
-    l_max = max_length_for_drop_m(v_l, ib_a, lim_pct, dmap["queda_unitaria"])
-    xs = np.linspace(0.0, max(length_m * 1.4, l_max * 1.15), 80)
-    ys = 100.0 * (dmap["queda_unitaria"] * ib_a * (xs / 1000.0)) / v_l
-    fig, ax = plt.subplots(figsize=(6.8, 2.8))
-    ax.plot(xs, ys, label="ΔV(L) para Ib", linewidth=2.0)
-    ax.axhline(lim_pct, color="#c53030", linestyle="--", label=f"Limite {lim_pct}%")
-    ax.scatter([length_m], [dmap["delta_V_pct"]], color="#2b6cb0", zorder=4)
-    ax.set_xlabel("Comprimento L (m)")
-    ax.set_ylabel("Queda de tensão (%)")
-    ax.grid(alpha=0.25)
-    ax.legend()
-    st.pyplot(fig)
-    plt.close(fig)
+    tab_res, tab_audit, tab_guide = st.tabs(
+        ["Resultados", "Auditoria e relatório", "Como funciona?"]
+    )
+    with tab_res:
+        c1, c2, c3, c4 = st.columns(4)
+        c1.metric("Queda percentual", f"{format_ptbr_number(metrics['delta_v_pct'])}%")
+        c2.metric("Queda absoluta", f"{format_ptbr_number(metrics['delta_v_v'])} V")
+        c3.metric("L máximo (Ib)", f"{format_ptbr_number(metrics['l_max_ib_m'], 1)} m")
+        c4.metric(
+            "L crítico (Iz)", f"{format_ptbr_number(metrics['l_star_iz_m'], 1)} m"
+        )
 
-    _render_result_details(res)
+        import numpy as np
+
+        l_max = max_length_for_drop_m(v_l, ib_a, lim_pct, metrics["kv"])
+        xs = np.linspace(0.0, max(length_m * 1.4, l_max * 1.15), 80)
+        ys = 100.0 * (metrics["kv"] * ib_a * (xs / 1000.0)) / v_l
+        fig, ax = _make_dark_figure((6.8, 2.8))
+        ax.plot(xs, ys, label="ΔV(L) para Ib", linewidth=2.2, color=_ACCENT_BLUE)
+        ax.axhline(
+            lim_pct,
+            color=_ACCENT_RED,
+            linestyle="--",
+            label=f"Limite ({format_ptbr_number(lim_pct, 1)}%)",
+        )
+        ax.scatter(
+            [length_m],
+            [metrics["delta_v_pct"]],
+            color=_ACCENT_TERRA,
+            zorder=5,
+            s=45,
+            label="Projeto",
+        )
+        ax.set_xlabel("Comprimento (m)")
+        ax.set_ylabel("Queda de tensão (%)")
+        ax.legend(facecolor="#1D2026", edgecolor=_DARK_GRID, labelcolor=_DARK_TEXT)
+        fig.tight_layout()
+        st.pyplot(fig)
+
+    with tab_audit:
+        _render_audit_tab(res, "1.2 Queda de tensão em regime", "1_2_queda_tensao")
+
+    with tab_guide:
+        _render_guide_tab("1.2")
 
 
 def _page_motor_start() -> None:
-    st.title("1.3 — Partida de Motor (Modo Estático)")
-    c1, c2, c3, c4 = st.columns(4)
-    v_l = c1.number_input("VL (V)", min_value=100.0, value=380.0, step=10.0)
-    i_n = c2.number_input("In (A)", min_value=0.1, value=15.2, step=0.5)
-    i_p = c3.number_input("Ip (A)", min_value=0.5, value=142.0, step=5.0)
-    cos_p = c4.number_input("cos φ partida", min_value=0.05, max_value=1.0, value=0.30)
-
-    c5, c6, c7, c8 = st.columns(4)
-    scc = c5.number_input("Scc rede (MVA)", min_value=0.5, value=10.0, step=1.0)
-    s_tr = c6.number_input("Trafo (kVA)", min_value=10.0, value=75.0, step=5.0)
-    z_tr = c7.number_input("Z trafo (%)", min_value=1.0, value=4.0, step=0.25)
-    length_m = c8.number_input("L cabo (m)", min_value=1.0, value=80.0, step=5.0)
-
-    c9, c10, c11, c12 = st.columns(4)
-    r_km = c9.number_input("R_ca (Ω/km)", min_value=0.0, value=3.69, step=0.1)
-    x_km = c10.number_input("X (Ω/km)", min_value=0.0, value=0.17, step=0.01)
-    lim_pct = c11.number_input("Limite partida (%)", min_value=1.0, value=10.0)
-    soft_in = c12.number_input("Soft-Starter (×In)", min_value=1.5, value=3.0)
+    st.title("Partida de motor (estática)")
+    st.caption(
+        "Compara a queda de tensão na partida direta, identifica o gargalo "
+        "entre rede, transformador e cabo e avalia alternativas de arranque."
+    )
+    with st.sidebar:
+        st.subheader("Motor e rede")
+        v_l = st.number_input("Tensão de linha (V)", min_value=100.0, value=380.0)
+        i_n = st.number_input("Corrente nominal (A)", min_value=0.1, value=15.2)
+        i_p = st.number_input("Corrente de partida Ip (A)", min_value=0.5, value=142.0)
+        cos_p = st.number_input(
+            "cos φ na partida", min_value=0.05, max_value=1.0, value=0.30
+        )
+        scc = st.number_input("Curto-circuito da rede (MVA)", min_value=0.5, value=10.0)
+        s_tr = st.number_input("Transformador (kVA)", min_value=10.0, value=75.0)
+        z_tr = st.number_input("Impedância do trafo (%)", min_value=1.0, value=4.0)
+        st.subheader("Cabo e critério")
+        length_m = st.number_input("Comprimento do cabo (m)", min_value=1.0, value=80.0)
+        r_km = st.number_input("Resistência CA (Ω/km)", min_value=0.0, value=3.69)
+        x_km = st.number_input("Reatância X (Ω/km)", min_value=0.0, value=0.17)
+        lim_pct = st.number_input("Limite de queda na partida (%)", value=10.0)
+        soft_in = st.number_input("Limite soft-starter (×In)", value=3.0)
 
     res, scenarios = build_motor_start_bundle(
         v_l, i_n, i_p, cos_p, scc, s_tr, z_tr, length_m, r_km, x_km, lim_pct, soft_in
     )
-    dmap = {d.name: d.value for d in res.derived}
-    m1, m2, m3 = st.columns(3)
-    m1.metric("ΔV fasorial exata (DOL)", f"{dmap['delta_V_exata_pct']:.2f}%")
-    m2.metric("V terminal (DOL)", f"{dmap['V_terminal_pu']:.3f} pu")
-    m3.metric("Gargalo", res.diagnostic.bottleneck if res.diagnostic else "—")
+    metrics = extract_motor_start_metrics(res)
+    _render_verdict_banner(res)
 
-    st.subheader("Cenários 'e se' por método de partida")
-    st.dataframe(scenarios_to_rows(scenarios), use_container_width=True)
+    tab_res, tab_audit, tab_guide = st.tabs(
+        ["Resultados", "Auditoria e relatório", "Como funciona?"]
+    )
+    with tab_res:
+        c1, c2, c3, c4 = st.columns(4)
+        c1.metric("ΔV exata (DOL)", f"{format_ptbr_number(metrics['dv_exact_pct'])}%")
+        c2.metric(
+            "Tensão terminal", f"{format_ptbr_number(metrics['v_terminal_pu'], 3)} pu"
+        )
+        c3.metric("Tempo preliminar", f"{format_ptbr_number(metrics['t_est_s'], 2)} s")
+        c4.metric("Gargalo", res.diagnostic.bottleneck if res.diagnostic else "—")
 
-    fig, ax = plt.subplots(figsize=(6.6, 2.7))
-    labels = [s.method for s in scenarios]
-    drops = [s.delta_v_exact_pct for s in scenarios]
-    colors = ["#e45756" if not s.voltage_ok else "#2f855a" for s in scenarios]
-    ax.bar(labels, drops, color=colors, width=0.52)
-    ax.axhline(lim_pct, color="#c53030", linestyle="--", label=f"Limite {lim_pct}%")
-    ax.set_ylabel("ΔV exata (%)")
-    ax.grid(axis="y", alpha=0.25)
-    ax.legend()
-    st.pyplot(fig)
-    plt.close(fig)
+        st.subheader("Comparação por método de partida")
+        st.dataframe(
+            scenarios_to_rows(scenarios), use_container_width=True, hide_index=True
+        )
 
-    _render_result_details(res)
+        fig, ax = _make_dark_figure((6.8, 2.7))
+        labels = [s.method for s in scenarios]
+        drops = [s.delta_v_exact_pct for s in scenarios]
+        colors = [_ACCENT_RED if not s.voltage_ok else _ACCENT_GREEN for s in scenarios]
+        ax.bar(labels, drops, color=colors, width=0.48)
+        ax.axhline(
+            lim_pct,
+            color=_ACCENT_RED,
+            linestyle="--",
+            label=f"Limite ({format_ptbr_number(lim_pct, 1)}%)",
+        )
+        ax.set_ylabel("Queda de tensão exata (%)")
+        ax.legend(facecolor="#1D2026", edgecolor=_DARK_GRID, labelcolor=_DARK_TEXT)
+        fig.tight_layout()
+        st.pyplot(fig)
+
+    with tab_audit:
+        _render_audit_tab(res, "1.3 Partida estática de motor", "1_3_partida_estatica")
+
+    with tab_guide:
+        _render_guide_tab("1.3")
 
 
 def _page_motorlab_handoff() -> None:
-    st.title("1.3d — Handoff Dinâmico MotorLab v1")
+    st.title("Importação dinâmica (MotorLab v1)")
     st.caption(
-        "Importa JSON no schema `motorlab.engcalc_contract.v1` com salvaguardas "
-        "explícitas para `bus_drop`, `I²t` referido à linha e `SingleCage`."
+        "Valida resultados dinâmicos exportados em JSON no schema "
+        "`motorlab.engcalc_contract.v1` com salvaguardas explícitas de "
+        "referência de tensão, I²t na linha e modelo de gaiola."
     )
-    c1, c2, c3 = st.columns(3)
-    dv_cab = c1.number_input("ΔV cabo M03 (%)", min_value=0.0, value=6.57, step=0.1)
-    k2s2 = c2.number_input(
-        "k²S² cabo M04 (A²·s)", min_value=1.0, value=476100.0, step=1000.0
-    )
-    lim_pct = c3.number_input("Limite ΔV partida (%)", min_value=1.0, value=10.0)
+    with st.sidebar:
+        st.subheader("Limites do circuito local")
+        dv_cab = st.number_input("ΔV do cabo (%) — seção 1.3", value=6.57, step=0.1)
+        k2s2 = st.number_input(
+            "Capacidade k²S² do cabo (A²·s)",
+            min_value=1.0,
+            value=476100.0,
+            step=1000.0,
+        )
+        lim_pct = st.number_input("Limite ΔV na partida (%)", value=10.0)
 
     payload_text = st.text_area(
-        "Payload JSON (motorlab.engcalc_contract.v1)",
+        "Arquivo JSON (motorlab.engcalc_contract.v1)",
         value=default_motorlab_sample_json(),
-        height=240,
+        height=210,
     )
     try:
-        handoff, res, checks = build_motorlab_handoff_bundle(
+        handoff, _, _ = build_motorlab_handoff_bundle(
             payload_text,
             cable_drop_m03_pct=dv_cab,
             cable_k2s2_a2s=k2s2,
             drop_limit_pct=lim_pct,
         )
     except ValueError as exc:
-        st.error(f"Erro ao validar payload MotorLab v1: {exc}")
+        st.error(f"Payload inválido: {exc}")
         return
 
-    method_names = [sc.method_label for sc in handoff.scenarios]
-    chosen = st.selectbox("Cenário ativo para verificação detalhada", method_names)
+    chosen = st.selectbox(
+        "Cenário para auditoria detalhada",
+        [sc.method_label for sc in handoff.scenarios],
+    )
     handoff, res, checks = build_motorlab_handoff_bundle(
         payload_text,
         selected_method=chosen,
@@ -232,71 +444,126 @@ def _page_motorlab_handoff() -> None:
         cable_k2s2_a2s=k2s2,
         drop_limit_pct=lim_pct,
     )
+    _render_verdict_banner(res)
 
-    st.subheader("Comparação cruzada (MotorLab v1 × M03/M04)")
-    st.dataframe(handoff_scenarios_to_rows(checks), use_container_width=True)
+    tab_res, tab_audit, tab_guide = st.tabs(
+        ["Resultados", "Auditoria e relatório", "Como funciona?"]
+    )
+    with tab_res:
+        st.subheader("Comparação cruzada (simulação × circuito)")
+        st.dataframe(
+            handoff_scenarios_to_rows(checks),
+            use_container_width=True,
+            hide_index=True,
+        )
+        active_sc = next(s for s in handoff.scenarios if s.method_label == chosen)
+        if active_sc.curve_i_of_t:
+            ts = [pt.get("t_s", 0.0) for pt in active_sc.curve_i_of_t]
+            cur = [pt.get("i_a", 0.0) for pt in active_sc.curve_i_of_t]
+            fig, ax = _make_dark_figure((6.8, 2.7))
+            ax.plot(ts, cur, marker="o", linewidth=2.2, color=_ACCENT_BLUE)
+            ax.set_xlabel("Tempo (s)")
+            ax.set_ylabel("Corrente de linha (A)")
+            ax.set_title(f"Curva de corrente — {chosen} (SingleCage)", fontsize=10)
+            fig.tight_layout()
+            st.pyplot(fig)
 
-    active_sc = next(s for s in handoff.scenarios if s.method_label == chosen)
-    if active_sc.curve_i_of_t:
-        ts = [pt.get("t_s", 0.0) for pt in active_sc.curve_i_of_t]
-        cur = [pt.get("i_a", 0.0) for pt in active_sc.curve_i_of_t]
-        fig, ax = plt.subplots(figsize=(6.6, 2.6))
-        ax.plot(ts, cur, marker="o", linewidth=2.0, color="#1b365d")
-        ax.set_xlabel("Tempo (s)")
-        ax.set_ylabel("Corrente de linha (A)")
-        ax.set_title(f"Curva I(t) — {chosen} (SingleCage)")
-        ax.grid(alpha=0.25)
-        st.pyplot(fig)
-        plt.close(fig)
+    with tab_audit:
+        _render_audit_tab(
+            res, "1.3d Importação dinâmica (MotorLab v1)", "1_3d_handoff_dinamico"
+        )
 
-    _render_result_details(res)
+    with tab_guide:
+        _render_guide_tab("1.3d")
 
 
 def _page_protection() -> None:
-    st.title("1.4 — Proteção e Disjuntor do Motor (BT)")
-    c1, c2, c3, c4 = st.columns(4)
-    ib_a = c1.number_input("Ib (A)", min_value=0.1, value=15.2, step=0.5)
-    iz_corr = c2.number_input("Iz_corr (A)", min_value=0.1, value=20.36, step=0.5)
-    s_mm2 = c3.number_input("Seção S (mm²)", min_value=1.5, value=6.0, step=0.5)
-    i_adj = c4.number_input("I_adj disjuntor (A)", min_value=0.1, value=15.2)
-
-    c5, c6, c7, c8 = st.columns(4)
-    k_mag = c5.number_input("k_mag (×I_adj)", min_value=1.0, value=13.0, step=0.5)
-    icu_ka = c6.number_input("Icu (kA)", min_value=1.0, value=10.0, step=1.0)
-    i_p = c7.number_input("Ip partida (A)", min_value=0.5, value=142.0, step=5.0)
-    t_cc = c8.number_input("t_cc (s)", min_value=0.005, value=0.020, step=0.005)
-
-    res = build_protection_result(
-        ib_a, iz_corr, s_mm2, i_adj, k_mag, icu_ka, i_p, t_cc
+    st.title("Proteção e disjuntor do motor (BT)")
+    st.caption(
+        "Verifica sobrecarga, imunidade à partida, sensibilidade magnética no "
+        "fim do cabo, suportabilidade adiabática (I²t ≤ k²S²) e Icu."
     )
-    dmap = {d.name: d.value for d in res.derived}
-    m1, m2, m3 = st.columns(3)
-    m1.metric("I²t demanda", f"{dmap['I2t_demanda'] / 1e3:.1f} ×10³ A²·s")
-    m2.metric("k²S² cabo", f"{dmap['k2S2_cabo'] / 1e3:.1f} ×10³ A²·s")
-    m3.metric("S_min adiabática", f"{dmap['S_min_cc_mm2']:.2f} mm²")
+    with st.sidebar:
+        st.subheader("Circuito e disjuntor")
+        ib_a = st.number_input("Corrente de projeto (A)", min_value=0.1, value=15.2)
+        iz_corr = st.number_input(
+            "Ampacidade corrigida (A)", min_value=0.1, value=20.36
+        )
+        s_mm2 = st.number_input("Seção do cabo (mm²)", min_value=1.5, value=6.0)
+        i_adj = st.number_input("Ajuste térmico I_adj (A)", min_value=0.1, value=15.2)
+        k_mag = st.number_input(
+            "Fator magnético (×I_adj)", min_value=1.0, value=13.0, step=0.5
+        )
+        icu_ka = st.number_input("Capacidade de interrupção Icu (kA)", value=10.0)
+        i_p = st.number_input("Corrente de partida Ip (A)", value=142.0, step=5.0)
+        t_cc = st.number_input(
+            "Tempo de eliminação t_cc (s)",
+            min_value=0.005,
+            value=0.020,
+            step=0.005,
+            format="%.3f",
+        )
 
-    fig, ax = plt.subplots(figsize=(5.8, 2.6))
-    vals = [dmap["I2t_demanda"] / 1e3, dmap["k2S2_cabo"] / 1e3]
-    ax.bar(["Demanda I²t", "Capacidade k²S²"], vals, color=["#e45756", "#2f855a"])
-    ax.set_ylabel("×10³ A²·s")
-    ax.grid(axis="y", alpha=0.25)
-    st.pyplot(fig)
-    plt.close(fig)
+    res = build_protection_result(ib_a, iz_corr, s_mm2, i_adj, k_mag, icu_ka, i_p, t_cc)
+    metrics = extract_protection_metrics(res)
+    _render_verdict_banner(res)
 
-    _render_result_details(res)
+    tab_res, tab_audit, tab_guide = st.tabs(
+        ["Resultados", "Auditoria e relatório", "Como funciona?"]
+    )
+    with tab_res:
+        c1, c2, c3, c4 = st.columns(4)
+        c1.metric("Demanda I²t", format_eng_value(metrics["i2t_demand_a2s"], "A²·s"))
+        c2.metric(
+            "Capacidade k²S²", format_eng_value(metrics["k2s2_cable_a2s"], "A²·s")
+        )
+        c3.metric(
+            "Seção mín. adiabática",
+            f"{format_ptbr_number(metrics['s_min_cc_mm2'])} mm²",
+        )
+        c4.metric(
+            "Tempo máx. do cabo",
+            f"{format_ptbr_number(metrics['t_max_cable_s'] * 1000.0, 1)} ms",
+        )
+
+        fig, ax = _make_dark_figure((6.2, 2.6))
+        vals = [
+            metrics["i2t_demand_a2s"] / 1e3,
+            metrics["k2s2_cable_a2s"] / 1e3,
+        ]
+        bar_colors = [
+            _ACCENT_RED
+            if metrics["i2t_demand_a2s"] > metrics["k2s2_cable_a2s"]
+            else _ACCENT_TERRA,
+            _ACCENT_GREEN,
+        ]
+        ax.bar(["Demanda I²t", "Capacidade k²S²"], vals, color=bar_colors, width=0.45)
+        ax.set_ylabel("Energia específica (×10³ A²·s)")
+        ax.set_title("Verificação adiabática no curto-circuito", fontsize=10)
+        fig.tight_layout()
+        st.pyplot(fig)
+
+    with tab_audit:
+        _render_audit_tab(res, "1.4 Proteção e disjuntor (BT)", "1_4_protecao")
+
+    with tab_guide:
+        _render_guide_tab("1.4")
 
 
 def main() -> None:
-    st.set_page_config(page_title="EngCalc v1", layout="wide")
+    st.set_page_config(
+        page_title="EngCalc — Auditoria Elétrica",
+        layout="wide",
+    )
     pages = {
         "Visão Geral": _page_overview,
         "1.1 Condutor BT": _page_conductor,
         "1.2 Queda de Tensão": _page_voltage_drop,
         "1.3 Partida Estática": _page_motor_start,
-        "1.3d Handoff MotorLab": _page_motorlab_handoff,
+        "1.3d Importação Dinâmica": _page_motorlab_handoff,
         "1.4 Proteção e Disjuntor": _page_protection,
     }
-    choice = st.sidebar.radio("Módulos EngCalc", list(pages.keys()))
+    choice = st.sidebar.radio("Seções", list(pages.keys()))
     pages[choice]()
 
 

@@ -214,19 +214,13 @@ def parse_motorlab_handoff(payload: str | dict[str, Any]) -> MotorLabHandoff:
         schema=schema,
         motor_id=motor_id,
         motor_source=motor_source,
-        v_line_source_v=_parse_quantity(
-            data.get("v_line_source_v"), "v_line_source_v"
-        ),
+        v_line_source_v=_parse_quantity(data.get("v_line_source_v"), "v_line_source_v"),
         freq_hz=_parse_quantity(data.get("freq_hz"), "freq_hz"),
-        rated_current_a=_parse_quantity(
-            data.get("rated_current_a"), "rated_current_a"
-        ),
+        rated_current_a=_parse_quantity(data.get("rated_current_a"), "rated_current_a"),
         locked_rotor_current_a=_parse_quantity(
             data.get("locked_rotor_current_a"), "locked_rotor_current_a"
         ),
-        t_locked_cold_s=_parse_quantity(
-            data.get("t_locked_cold_s"), "t_locked_cold_s"
-        ),
+        t_locked_cold_s=_parse_quantity(data.get("t_locked_cold_s"), "t_locked_cold_s"),
         t_locked_hot_s=_parse_quantity(data.get("t_locked_hot_s"), "t_locked_hot_s"),
         scenarios=tuple(_parse_scenario(s) for s in raw_scenarios),
     )
@@ -393,9 +387,7 @@ def evaluate_motorlab_handoff(
         standard=std,
         upper_limit=drop_limit_pct,
         margin=None if dv_val is None else drop_limit_pct - dv_val,
-        warnings=(
-            "Valor v1 não inclui flag explícita terminal vs. barramento.",
-        ),
+        warnings=("Valor v1 não inclui flag explícita terminal vs. barramento.",),
         note=(
             f"Comparar lado a lado com cabo M03 ({cable_drop_m03_pct:.2f}%)."
             if cable_drop_m03_pct is not None
@@ -451,9 +443,7 @@ def evaluate_motorlab_handoff(
         value=rotor_e,
         unit="J",
         standard=std,
-        warnings=(
-            "Simulação dinâmica baseada em SingleCage.",
-        )
+        warnings=("Simulação dinâmica baseada em SingleCage.",)
         if rotor_model_tag.lower() == "singlecage"
         else (),
     )
@@ -554,8 +544,7 @@ def evaluate_motorlab_handoff(
         verifications=verifications,
         status=overall,
         limitations=(
-            "O contrato v1 não informa dv_reference, i2t_reference nem "
-            "rotor_model.",
+            "O contrato v1 não informa dv_reference, i2t_reference nem rotor_model.",
             "DoubleCage ainda não está conectado ao _build_dynamic_spec.",
             "Motores <= 5,5 kW possuem desvios de Ip/In e Tmax no backlog "
             "de calibração do MotorLab.",
