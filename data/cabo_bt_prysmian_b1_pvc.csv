@@ -1,10 +1,28 @@
-# Fonte: Guia de dimensionamento de cabos para baixa tensao, Prysmian Rev. 9 (2020),
-# Tab. 7 ("tabela 36 da ABNT NBR 5410:2004", fonte secundaria - a confirmar na norma).
+# Fonte: ABNT NBR 5410:2004 (Versao Corrigida 17.03.2008), Tabela 36, p. 101.
 # Condicoes: cobre, PVC 70 C, metodo B1, 3 condutores carregados, theta_0 = 30 C.
-# Data de registro: 2026-12-21
+# Nota: secao minima para circuitos de forca = 2,5 mm2 Cu (Tabela 47, p. 113).
+# Nota: acima de 300 mm2, validar k e condicoes de curto-circuito no fabricante.
+# Data de atualizacao: 2026-12-29 (M10 - expansao completa de 1,5 a 1000 mm2).
 # Unidades da fonte: secao em mm2, ampacidade em A (conversao para SI na fronteira).
 section_mm2,ampacity_a
+1.5,15.5
 2.5,21.0
 4.0,28.0
 6.0,36.0
 10.0,50.0
+16.0,68.0
+25.0,89.0
+35.0,110.0
+50.0,134.0
+70.0,171.0
+95.0,207.0
+120.0,239.0
+150.0,275.0
+185.0,314.0
+240.0,370.0
+300.0,426.0
+400.0,510.0
+500.0,587.0
+630.0,678.0
+800.0,788.0
+1000.0,906.0

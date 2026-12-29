@@ -21,6 +21,7 @@ from ui.diagrams import (
 from ui.guides import get_section_guide
 from ui.presenters import (
     NBR5410_REF,
+    STANDARD_BREAKER_RATINGS_A,
     build_conductor_result,
     build_motor_start_bundle,
     build_motorlab_handoff_bundle,
@@ -38,6 +39,7 @@ from ui.presenters import (
     format_ptbr_number,
     format_status_badge,
     get_catalog_entries,
+    get_conductor_table_bounds,
     get_nbr5410_warnings,
     get_voltage_regime_options,
     handoff_scenarios_to_rows,
@@ -45,6 +47,7 @@ from ui.presenters import (
     result_to_inputs_rows,
     result_to_verifications_rows,
     scenarios_to_rows,
+    suggest_commercial_breaker_a,
     summarize_verdict_pt,
 )
 
@@ -289,20 +292,40 @@ def _page_conductor() -> None:
         )
 
     eff_ib = ib_a * fs_val if use_fs else ib_a
-    res = build_conductor_result(
-        ib_a,
-        ft,
-        fa,
-        s_min,
-        service_factor=fs_val,
-        use_service_factor=use_fs,
-    )
+    try:
+        res = build_conductor_result(
+            ib_a,
+            ft,
+            fa,
+            s_min,
+            service_factor=fs_val,
+            use_service_factor=use_fs,
+        )
+    except ValueError as exc:
+        min_s, max_s, max_iz = get_conductor_table_bounds()
+        ib_eq = eff_ib / (ft * fa)
+        st.error(f"Não foi possível selecionar uma seção única na tabela BT: {exc}")
+        st.info(
+            f"Faixa carregada (ABNT NBR 5410:2004, Tabela 36, Cu PVC 70 °C, "
+            f"método B1, 3 cond. carregados): "
+            f"{format_ptbr_number(min_s, 1)} a {format_ptbr_number(max_s, 0)} "
+            f"mm² (até {format_ptbr_number(max_iz, 0)} A). "
+            f"Para Ib' = {format_ptbr_number(ib_eq, 1)} A, considere revisão "
+            "de FA/FT, isolação XLPE/EPR 90 °C ou condutores em paralelo."
+        )
+        return
     metrics = extract_conductor_metrics(res)
+    st.session_state["engcalc_bt_conductor"] = {
+        "ib_a": eff_ib,
+        "section_mm2": metrics["section_mm2"],
+        "iz_corr_a": metrics["iz_corr_a"],
+    }
     nbr_notes = get_nbr5410_warnings(
         "1.1",
         section_mm2=metrics["section_mm2"],
         use_service_factor=use_fs,
         service_factor=fs_val,
+        ib_a=ib_a,
     )
     _render_verdict_banner(res)
 
@@ -312,12 +335,12 @@ def _page_conductor() -> None:
     with tab_res:
         _render_svg(
             render_unifilar_motor_svg(
-                line_voltage_v=380.0,
+                line_voltage_v=None,
                 ib_a=eff_ib,
                 section_mm2=metrics["section_mm2"],
-                length_m=80.0,
-                breaker_adj_a=eff_ib,
-                power_kw=7.5,
+                length_m=None,
+                breaker_label=st.session_state.get("engcalc_breaker_label"),
+                power_kw=None,
             )
         )
         c1, c2, c3, c4 = st.columns(4)
@@ -385,9 +408,13 @@ def _page_voltage_drop() -> None:
             help="Usada para estimar o comprimento crítico L*.",
         )
 
-    res = build_voltage_drop_result(
-        ib_a, v_l, length_m, cos_phi, r_km, x_km, lim_pct, iz_corr
-    )
+    try:
+        res = build_voltage_drop_result(
+            ib_a, v_l, length_m, cos_phi, r_km, x_km, lim_pct, iz_corr
+        )
+    except ValueError as exc:
+        st.error(f"Parâmetros inválidos para queda de tensão: {exc}")
+        return
     metrics = extract_voltage_drop_metrics(res)
     _render_verdict_banner(res)
 
@@ -399,10 +426,12 @@ def _page_voltage_drop() -> None:
             render_unifilar_motor_svg(
                 line_voltage_v=v_l,
                 ib_a=ib_a,
-                section_mm2=6.0,
+                section_mm2=st.session_state.get("engcalc_bt_conductor", {}).get(
+                    "section_mm2"
+                ),
                 length_m=length_m,
-                breaker_adj_a=ib_a,
-                power_kw=7.5,
+                breaker_label=st.session_state.get("engcalc_breaker_label"),
+                power_kw=None,
             )
         )
         c1, c2, c3, c4 = st.columns(4)
@@ -635,7 +664,38 @@ def _page_protection() -> None:
             "Ampacidade corrigida (A)", min_value=0.1, value=20.36
         )
         s_mm2 = st.number_input("Seção do cabo (mm²)", min_value=1.5, value=6.0)
-        i_adj = st.number_input("Ajuste térmico I_adj (A)", min_value=0.1, value=15.2)
+        dev_mode = st.radio(
+            "Tipo de dispositivo",
+            ["Disjuntor fixo (In comercial)", "Disjuntor-motor (I_adj ajustável)"],
+            horizontal=False,
+        )
+        if dev_mode.startswith("Disjuntor fixo"):
+            suggested = suggest_commercial_breaker_a(ib_a) or 16.0
+            default_idx = (
+                STANDARD_BREAKER_RATINGS_A.index(suggested)
+                if suggested in STANDARD_BREAKER_RATINGS_A
+                else 0
+            )
+            i_adj = st.selectbox(
+                "Calibre nominal comercial In (A)",
+                options=list(STANDARD_BREAKER_RATINGS_A),
+                index=default_idx,
+                format_func=lambda v: f"{format_ptbr_number(v, 0)} A",
+                help=(
+                    "NBR 5410, 5.3.4.1: deve atender Ib ≤ In ≤ Iz_corr. "
+                    "Se In > Iz_corr, aumente a seção do cabo."
+                ),
+            )
+            brk_label = f"DJ In {format_ptbr_number(i_adj, 0)} A"
+        else:
+            i_adj = st.number_input(
+                "Ajuste térmico I_adj (A)",
+                min_value=0.1,
+                value=float(ib_a),
+                help="Ajuste do relé térmico dentro da faixa do disjuntor-motor.",
+            )
+            brk_label = f"DJ-M {format_ptbr_number(i_adj, 1)} A"
+        st.session_state["engcalc_breaker_label"] = brk_label
         k_mag = st.number_input(
             "Fator magnético (×I_adj)", min_value=1.0, value=13.0, step=0.5
         )
@@ -649,7 +709,13 @@ def _page_protection() -> None:
             format="%.3f",
         )
 
-    res = build_protection_result(ib_a, iz_corr, s_mm2, i_adj, k_mag, icu_ka, i_p, t_cc)
+    try:
+        res = build_protection_result(
+            ib_a, iz_corr, s_mm2, i_adj, k_mag, icu_ka, i_p, t_cc
+        )
+    except ValueError as exc:
+        st.error(f"Parâmetros inválidos para proteção e disjuntor: {exc}")
+        return
     metrics = extract_protection_metrics(res)
     nbr_notes = get_nbr5410_warnings("1.4", section_mm2=s_mm2)
     _render_verdict_banner(res)

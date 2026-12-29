@@ -196,3 +196,63 @@ def test_extract_curve_points_reads_i_line_a_and_legacy_i_a() -> None:
     ts_leg, cur_leg = extract_curve_points([{"t_s": 0.2, "i_a": 99.5}])
     assert ts_leg == [0.2]
     assert cur_leg == [99.5]
+
+
+def test_m10_expanded_tabela_36_handles_30a_and_large_currents() -> None:
+    from ui.presenters import (
+        build_conductor_result,
+        extract_conductor_metrics,
+        get_conductor_table_bounds,
+    )
+
+    min_s, max_s, max_iz = get_conductor_table_bounds()
+    assert min_s == 1.5
+    assert max_s == 1000.0
+    assert max_iz == 906.0
+
+    # Caso relatado pelo usuário: Ib=30,2 A, FT=0,87, FA=0,65 -> Ib'=53,4 A
+    res_30 = build_conductor_result(30.2, 0.87, 0.65, 2.5)
+    m_30 = extract_conductor_metrics(res_30)
+    assert m_30["section_mm2"] == 16.0
+
+    res_80 = build_conductor_result(80.0, 0.87, 0.65, 2.5)
+    assert extract_conductor_metrics(res_80)["section_mm2"] >= 50.0
+
+    res_150 = build_conductor_result(150.0, 0.87, 0.65, 2.5)
+    assert extract_conductor_metrics(res_150)["section_mm2"] >= 150.0
+
+
+def test_m10_unifilar_svg_generic_no_fake_breaker_or_power() -> None:
+    from ui.diagrams import render_unifilar_motor_svg
+
+    svg = render_unifilar_motor_svg(
+        line_voltage_v=None,
+        ib_a=30.2,
+        section_mm2=16.0,
+        length_m=None,
+        breaker_adj_a=None,
+        power_kw=None,
+    )
+    assert "ver seção 1.4" in svg
+    assert "DJ 30,2 A" not in svg
+    assert "7,5 kW" not in svg
+    assert "16,0 mm² Cu" in svg
+
+
+def test_m10_commercial_breaker_suggestion_and_generic_fs_warning() -> None:
+    from ui.presenters import get_nbr5410_warnings, suggest_commercial_breaker_a
+
+    assert suggest_commercial_breaker_a(15.2) == 16.0
+    assert suggest_commercial_breaker_a(30.2) == 32.0
+    assert suggest_commercial_breaker_a(1200.0) is None
+
+    notes = get_nbr5410_warnings(
+        "1.1",
+        section_mm2=16.0,
+        use_service_factor=False,
+        service_factor=1.25,
+        ib_a=30.2,
+    )
+    assert len(notes) == 1
+    assert "WEG W22" not in notes[0]
+    assert "30,2" in notes[0]

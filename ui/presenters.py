@@ -11,6 +11,7 @@ from __future__ import annotations
 import json
 import math
 from dataclasses import dataclass
+from pathlib import Path
 from typing import Any
 
 from engcalc.conductor import load_ampacity_table, size_conductor
@@ -128,6 +129,56 @@ def get_voltage_regime_options() -> tuple[VoltageRegimeOption, ...]:
     )
 
 
+STANDARD_BREAKER_RATINGS_A: tuple[float, ...] = (
+    6.0,
+    10.0,
+    16.0,
+    20.0,
+    25.0,
+    32.0,
+    40.0,
+    50.0,
+    63.0,
+    80.0,
+    100.0,
+    125.0,
+    160.0,
+    200.0,
+    225.0,
+    250.0,
+    315.0,
+    400.0,
+    500.0,
+    630.0,
+    800.0,
+    1000.0,
+)
+
+
+def suggest_commercial_breaker_a(ib_a: float) -> float | None:
+    """Retorna o menor calibre comercial padronizado >= ib_a."""
+
+    for rating in STANDARD_BREAKER_RATINGS_A:
+        if rating >= ib_a - 1e-9:
+            return rating
+    return None
+
+
+def get_conductor_table_bounds(
+    csv_path: str | Path | None = None,
+) -> tuple[float, float, float]:
+    """Retorna ``(secao_min_mm2, secao_max_mm2, ampacidade_max_a)``."""
+
+    from engcalc.conductor import DEFAULT_TABLE_PATH, load_ampacity_table
+
+    target = Path(csv_path) if csv_path is not None else DEFAULT_TABLE_PATH
+    rows = load_ampacity_table(target)
+    min_s = min(s for s, _ in rows)
+    max_s = max(s for s, _ in rows)
+    max_iz = max(iz for _, iz in rows)
+    return (min_s, max_s, max_iz)
+
+
 def get_nbr5410_warnings(
     module_id: str,
     *,
@@ -135,6 +186,7 @@ def get_nbr5410_warnings(
     power_kw: float | None = None,
     use_service_factor: bool = False,
     service_factor: float = 1.0,
+    ib_a: float | None = None,
 ) -> tuple[str, ...]:
     """Retorna ressalvas verificadas da ABNT NBR 5410:2004 aplicáveis à seção."""
 
@@ -147,10 +199,19 @@ def get_nbr5410_warnings(
                 "à corrente de projeto (Ib = In × FS)."
             )
         else:
+            if ib_a is not None and service_factor > 1.0:
+                fs_ib = ib_a * service_factor
+                example_txt = (
+                    f" (no circuito atual: {format_ptbr_number(ib_a, 1)} × "
+                    f"{format_ptbr_number(service_factor, 2)} = "
+                    f"{format_ptbr_number(fs_ib, 1)} A)"
+                )
+            else:
+                example_txt = ""
             notes.append(
                 "ABNT NBR 5410:2004, 6.5.1.3.1 Nota 1 (p. 155): se o Fator de "
                 "Serviço (FS) do motor for explorado continuamente, adote "
-                "Ib ≥ In × FS (para o WEG W22, 15,2 × 1,25 = 19,0 A)."
+                f"Ib ≥ In × FS{example_txt}."
             )
     elif module_id == "1.3":
         kw = power_kw if power_kw is not None else 7.5

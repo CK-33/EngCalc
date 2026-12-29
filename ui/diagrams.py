@@ -29,21 +29,50 @@ def _esc(text: str) -> str:
 
 
 def render_unifilar_motor_svg(
-    line_voltage_v: float = 380.0,
+    line_voltage_v: float | None = 380.0,
     ib_a: float = 15.2,
-    section_mm2: float = 4.0,
-    length_m: float = 80.0,
-    breaker_adj_a: float = 15.2,
-    power_kw: float = 7.5,
+    section_mm2: float | None = 4.0,
+    length_m: float | None = None,
+    breaker_adj_a: float | None = None,
+    power_kw: float | None = None,
+    breaker_label: str | None = None,
 ) -> str:
-    """Diagrama unifilar paramétrico do circuito BT de um único motor."""
+    """Diagrama unifilar paramétrico de circuito BT genérico.
 
-    v_txt = _esc(f"{_fmt_num(line_voltage_v, 0)} V · 3F")
+    Quando ``breaker_adj_a`` e ``breaker_label`` não são informados, o bloco
+    exibe ``Proteção / ver seção 1.4`` em vez de assumir ``DJ = Ib``.
+    """
+
+    v_txt = (
+        _esc(f"{_fmt_num(line_voltage_v, 0)} V · 3F")
+        if line_voltage_v is not None
+        else "Tensão (3F)"
+    )
     ib_txt = _esc(f"Ib = {_fmt_num(ib_a, 1)} A")
-    dj_txt = _esc(f"DJ {_fmt_num(breaker_adj_a, 1)} A")
-    cabo_txt = _esc(f"{_fmt_num(section_mm2, 1)} mm² Cu")
-    len_txt = _esc(f"L = {_fmt_num(length_m, 0)} m")
-    mot_txt = _esc(f"M 3~ {_fmt_num(power_kw, 1)} kW")
+    if breaker_label:
+        dj_txt = _esc(breaker_label)
+        dj_sub = "Proteção BT"
+    elif breaker_adj_a is not None:
+        dj_txt = _esc(f"DJ {_fmt_num(breaker_adj_a, 1)} A")
+        dj_sub = "Proteção BT"
+    else:
+        dj_txt = "Proteção"
+        dj_sub = "ver seção 1.4"
+    cabo_txt = (
+        _esc(f"{_fmt_num(section_mm2, 1)} mm² Cu")
+        if section_mm2 is not None
+        else "Seção (ver 1.1)"
+    )
+    len_txt = (
+        _esc(f"L = {_fmt_num(length_m, 0)} m")
+        if length_m is not None
+        else "Comprimento n/d"
+    )
+    mot_txt = (
+        _esc(f"M 3~ {_fmt_num(power_kw, 1)} kW")
+        if power_kw is not None
+        else "Carga / Motor 3~"
+    )
 
     return (
         f'<svg viewBox="0 0 760 175" width="100%" '
@@ -53,7 +82,7 @@ def render_unifilar_motor_svg(
         f'fill="{_BG}" stroke="{_BORDER}" stroke-width="1.2"/>'
         f'<text x="20" y="26" fill="{_MUTED}" font-family="sans-serif" '
         f'font-size="11" font-weight="600">'
-        f"UNIFILAR ESQUEMÁTICO — CIRCUITO BT (ÚNICO MOTOR)</text>"
+        f"UNIFILAR ESQUEMÁTICO — CIRCUITO RADIAL BT</text>"
         # Barramento / Trafo
         f'<rect x="28" y="64" width="110" height="58" rx="6" '
         f'fill="{_PANEL}" stroke="{_BLUE}" stroke-width="1.8"/>'
@@ -76,7 +105,7 @@ def render_unifilar_motor_svg(
         f'font-family="sans-serif" font-size="11.5" font-weight="700">'
         f"{dj_txt}</text>"
         f'<text x="276" y="116" text-anchor="middle" fill="{_MUTED}" '
-        f'font-family="sans-serif" font-size="9.5">Proteção BT</text>'
+        f'font-family="sans-serif" font-size="9.5">{_esc(dj_sub)}</text>'
         # Trecho cabo
         f'<line x1="334" y1="93" x2="548" y2="93" '
         f'stroke="{_BLUE}" stroke-width="3.2"/>'
@@ -109,7 +138,7 @@ def render_unifilar_motor_svg(
         f'<text x="20" y="156" fill="{_MUTED}" font-family="sans-serif" '
         f'font-size="9.5">'
         f"Representação esquemática de circuito radial único "
-        f"(sem barramento compartilhado com outros motores).</text>"
+        f"(circuito isolado — sem barramento compartilhado).</text>"
         f"</svg>"
     )
 

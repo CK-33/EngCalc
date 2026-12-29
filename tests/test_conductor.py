@@ -24,12 +24,10 @@ def _derived_map(result) -> dict[str, float]:
 
 def test_load_ampacity_table_matches_prysmian_rows() -> None:
     rows = load_ampacity_table(DEFAULT_TABLE_PATH)
-    assert rows == [
-        (2.5, 21.0),
-        (4.0, 28.0),
-        (6.0, 36.0),
-        (10.0, 50.0),
-    ]
+    assert len(rows) == 21
+    assert rows[0] == (1.5, 15.5)
+    assert rows[-1] == (1000.0, 906.0)
+    assert (16.0, 68.0) in rows
 
 
 def test_weg_w22_7k5_current_cross_check() -> None:
@@ -131,6 +129,6 @@ def test_singularities_and_validation_errors() -> None:
     with pytest.raises(ValueError, match="fa"):
         select_conductor_section(15.2, 0.87, -0.5, 2.5, table)
     with pytest.raises(ValueError, match="Nenhuma seção"):
-        select_conductor_section(100.0, 0.87, 0.65, 2.5, table)
+        select_conductor_section(2000.0, 0.87, 0.65, 2.5, table)
     with pytest.raises(ValueError, match="efficiency"):
         three_phase_design_current(7500.0, 380.0, 1.2, 0.82)
