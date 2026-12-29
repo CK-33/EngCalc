@@ -1,8 +1,8 @@
-"""Conteúdo auditável de 'Como funciona?' por seção do EngCalc (M07).
+"""Conteúdo auditável de 'Como funciona?' por seção do EngCalc (M08).
 
-Cada módulo (`1.1`, `1.2`, `1.3`, `1.3d`, `1.4`) possui sua própria explicação
-concisa, equações em LaTeX, origem esperada dos dados, limitações e orientações
-de auditoria — sem jargões internos de desenvolvimento.
+Cada módulo (`1.1`, `1.2`, `1.3`, `1.3d`, `1.4`) traz sua explicação concisa,
+equações em LaTeX, referências confirmadas da ABNT NBR 5410:2004 (Versão
+Corrigida 17.03.2008), limitações e orientações de auditoria.
 """
 
 from __future__ import annotations
@@ -30,20 +30,20 @@ SECTION_GUIDES: dict[str, SectionGuide] = {
         title="Como funciona o dimensionamento de condutor (BT)",
         summary=(
             "Seleciona a menor seção comercial de cabo de cobre (PVC 70 °C, "
-            "método B1) cuja capacidade de condução corrigida por temperatura "
-            "e agrupamento supera a corrente de projeto e respeita a seção "
-            "mínima de força."
+            "método B1, 3 condutores carregados) cuja capacidade de condução "
+            "corrigida por temperatura e agrupamento supera a corrente de "
+            "projeto e respeita a seção mínima de força."
         ),
         equations=(
             (
                 "Fator de correção combinado",
                 r"F_{\text{comb}} = F_T \cdot F_A",
-                "Combina temperatura ambiente (FT) e agrupamento (FA).",
+                "FT: Tabela 40 (p. 106). FA: Tabela 42 Ref. 1 (p. 108).",
             ),
             (
                 "Corrente equivalente de decisão",
                 r"I_b' = \frac{I_b}{F_{\text{comb}}}",
-                "Valor comparado diretamente com a tabela base de ampacidade.",
+                "Valor comparado com a Tabela 36 (p. 101) — Cu PVC B1.",
             ),
             (
                 "Ampacidade corrigida do cabo selecionado",
@@ -53,23 +53,26 @@ SECTION_GUIDES: dict[str, SectionGuide] = {
         ),
         what_is_verified=(
             "Capacidade de condução corrigida maior ou igual à corrente de projeto.",
-            "Seção comercial maior ou igual à seção mínima para circuitos de força.",
+            "Seção comercial >= 2,5 mm² Cu para força (6.2.6.1.1 / Tabela 47, p. 113).",
+            "PE mínimo de referência: S (S <= 16 mm²), 16 (16 < S <= 35), S/2 (S > 35) "
+            "(Tabela 58, p. 147–150).",
         ),
         data_origins=(
-            "Corrente nominal e potência do motor vêm de folha de dados oficial.",
-            "Ampacidade e fatores FT/FA vêm de tabelas técnicas secundárias "
-            "(Guia Prysmian Rev. 9).",
-            "Seção mínima normativa segue sinalizada para confirmação na edição "
-            "vigente da ABNT NBR 5410.",
+            "Corrente nominal e FS do motor vêm de catálogo oficial (WEG 11407291).",
+            "Ampacidade e fatores FT/FA confirmados na ABNT NBR 5410:2004 "
+            "(Tabelas 36, 40 e 42 Ref. 1) e coerentes com o Guia Prysmian Rev. 9.",
+            "Seção mínima normativa confirmada em 6.2.6.1.1 / Tabela 47 (p. 113).",
         ),
         limitations=(
             "Cobre apenas critério térmico em regime permanente e seção mínima.",
-            "Queda de tensão, partida do motor e proteção contra curto-circuito "
-            "são auditadas nas seções seguintes.",
+            "Se o Fator de Serviço (FS) for explorado continuamente, "
+            "6.5.1.3.1 Nota 1 (p. 155) exige Ib >= In × FS.",
+            "Queda de tensão, partida e curto-circuito são verificadas nas seções "
+            "seguintes.",
         ),
         audit_hint=(
-            "Confira a tabela de origem das entradas: qualquer parâmetro "
-            "marcado como 'assumida' rebaixa o parecer para 'atende sob premissas'."
+            "Use o toggle de Fator de Serviço na barra lateral se o motor operar "
+            "acima da potência nominal em regime contínuo."
         ),
     ),
     "1.2": SectionGuide(
@@ -101,19 +104,21 @@ SECTION_GUIDES: dict[str, SectionGuide] = {
             ),
         ),
         what_is_verified=(
-            "Queda de tensão percentual menor ou igual ao limite informado.",
+            "Queda <= 4% no circuito terminal (ABNT NBR 5410:2004, 6.2.7.2, p. 115).",
+            "Global <= 7% (trafo próprio/distribuidora) ou 5% (entrega BT) "
+            "(6.2.7.1, p. 115; Nota 3: +0,005%/m acima de 100 m, máx. +0,5%).",
             "Comparação entre comprimento de projeto, L_max(Ib) e L*(Iz_corr).",
         ),
         data_origins=(
             "Resistência CA e reatância provêm do catálogo de condutores "
             "(ex.: 6,0 mm² PVC).",
-            "Comprimento do cabo e limite percentual são definidos pelo usuário "
-            "ou assumidos provisoriamente.",
+            "Limites percentuais confirmados na ABNT NBR 5410:2004 "
+            "(6.2.7.1–6.2.7.3, p. 115).",
         ),
         limitations=(
             "Não modela a queda transitória na partida do motor (ver seção 1.3).",
-            "Limite percentual deve ser confirmado conforme o trecho da "
-            "ABNT NBR 5410 vigente.",
+            "Quedas maiores que 6.2.7.1 são permitidas na partida dentro dos "
+            "limites das normas dos equipamentos (6.2.7.3, p. 115).",
         ),
         audit_hint=(
             "Quando L ultrapassa L_max(Ib), a seção escolhida pelo critério "
@@ -148,25 +153,29 @@ SECTION_GUIDES: dict[str, SectionGuide] = {
             ),
         ),
         what_is_verified=(
-            "Queda de tensão fasorial na partida abaixo do limite especificado.",
+            "Queda nos terminais do dispositivo de partida <= 10% "
+            "(ABNT NBR 5410:2004, 6.5.1.3.3, p. 155–156).",
             "Conjugado disponível na partida superior ao exigido com margem.",
             "Tempo preliminar de aceleração abaixo do limite térmico de rotor "
             "bloqueado a quente.",
         ),
         data_origins=(
             "Dados nominais e de rotor bloqueado do motor vêm de catálogo oficial.",
-            "Potência de curto-circuito da rede, transformador, fator de potência "
-            "de partida e torque da carga são premissas explícitas editáveis.",
+            "Limite de 10% e cos φ = 0,3 com rotor bloqueado confirmados na "
+            "ABNT NBR 5410:2004 (6.5.1.3.3 e Nota 2, p. 155–156).",
+            "Potência de curto-circuito da rede, transformador e torque da carga "
+            "são premissas explícitas editáveis.",
         ),
         limitations=(
-            "Estimativa quase estática: não integra a equação mecânica completa "
-            "com curva de torque × velocidade (use a seção 1.3d para curvas "
-            "dinâmicas importadas).",
-            "Não substitui a verificação de proteção térmica e magnética (seção 1.4).",
+            "Aplica-se a motores gaiola <= 150 kW S1 (6.5.1.1, p. 154). "
+            "Partida direta > 3,7 kW (5 CV) na rede pública BT exige consulta "
+            "à distribuidora local (6.5.1.2.1 Nota, p. 154).",
+            "Estimativa quase estática de um único motor (sem partida simultânea "
+            "prevista em 6.5.1.2.2).",
         ),
         audit_hint=(
-            "Observe a decomposição linear (rede, transformador e cabo) no "
-            "diagnóstico para saber onde atuar antes de trocar o método de partida."
+            "Observe o diagrama equivalente de Thevenin destacado em vermelho "
+            "para identificar onde atuar antes de trocar o método de partida."
         ),
     ),
     "1.3d": SectionGuide(
@@ -227,20 +236,21 @@ SECTION_GUIDES: dict[str, SectionGuide] = {
         ),
         equations=(
             (
-                "Coordenação de sobrecarga",
+                "Coordenação de sobrecarga (5.3.4.1, p. 63–64)",
                 r"I_b \le I_{\text{adj}} \le I_{z,\text{corr}}, "
                 r"\quad I_2 \le 1{,}45\,I_{z,\text{corr}}",
-                "Garante atuação antes de danificar a isolação do condutor.",
+                "Válido se 100 °C (PVC) não durar > 100 h/12 meses ou > 500 h "
+                "na vida útil (Tabela 35, p. 100).",
             ),
             (
-                "Imunidade à partida e sensibilidade no fim",
+                "Imunidade e sensibilidade magnética (6.3.4.3.2, p. 128–130)",
                 r"k_{\text{pico}}\,I_p \le I_{\text{mag}} \le I_{cc,\text{fim}}",
-                "Evita disparo indevido na partida sem perder atuação no curto remoto.",
+                "Garante não atuação na partida e atuação no curto remoto (t <= 5 s).",
             ),
             (
-                "Critério adiabático de curto-circuito",
+                "Critério adiabático (5.3.5.5.2, p. 67)",
                 r"I^2 t = I_{cc,\text{bus}}^2 \cdot t_{cc} \le k^2 S^2",
-                "Define a seção mínima térmica para o tempo de eliminação adotado.",
+                "Tabela 30 (p. 68): Cu PVC <= 300 mm² adota k = 115.",
             ),
         ),
         what_is_verified=(
@@ -252,17 +262,20 @@ SECTION_GUIDES: dict[str, SectionGuide] = {
         ),
         data_origins=(
             "Corrente nominal e de partida do motor vêm de catálogo oficial.",
-            "Constante k, fatores de disparo, Icu e tempo de eliminação t_cc "
-            "são premissas explícitas até a vinculação com curvas reais de disjuntor.",
+            "Critérios e fator k = 115 confirmados na ABNT NBR 5410:2004 "
+            "(5.3.4.1, 5.3.5.5, 6.3.4.3.2, 6.5.1.4–6.5.1.5 e Tabela 30).",
+            "Fatores de disparo, Icu e t_cc seguem provisórios até seleção do "
+            "disjuntor real de catálogo.",
         ),
         limitations=(
-            "Não substitui a sobreposição gráfica das curvas tempo × corrente "
-            "(I×t) do fabricante do disjuntor.",
-            "Seletividade com proteções a montante não é verificada nesta etapa.",
+            "Ressalva crítica (Tabela 30, Nota 1, p. 68): valores de k para "
+            "seções < 10 mm² e curtos > 5 s ainda não estão normalizados.",
+            "A curva tempo × corrente (I×t) exibida na aba Resultados é "
+            "esquemática/didática e não substitui a curva do fabricante.",
         ),
         audit_hint=(
-            "Use a tabela de rastreabilidade para confirmar se I_adj, k_mag, Icu "
-            "e t_cc já foram substituídos por dados de catálogo real."
+            "Use a curva I×t esquemática para visualizar a folga entre partida, "
+            "ajuste térmico/magnético e limite adiabático do cabo."
         ),
     ),
 }

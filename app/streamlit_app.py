@@ -1,7 +1,8 @@
-"""Interface Streamlit do EngCalc — Auditoria de Circuitos Elétricos BT.
+"""Interface Streamlit do EngCalc — Auditoria de Circuitos Elétricos (M08).
 
-Separa apresentação (`app/`), guias por seção (`ui/guides.py`), formatação e
-auditoria testável (`ui/presenters.py`) e cálculos puros (`engcalc/`).
+Separa apresentação (`app/`), diagramas SVG (`ui/diagrams.py`), guias por
+seção (`ui/guides.py`), formatação e auditoria testável (`ui/presenters.py`)
+e cálculos puros (`engcalc/`).
 """
 
 from __future__ import annotations
@@ -12,15 +13,23 @@ import streamlit as st
 
 from engcalc.core import CalculationResult
 from engcalc.voltage_drop import max_length_for_drop_m
+from ui.diagrams import (
+    render_impedance_divider_svg,
+    render_starting_comparison_svg,
+    render_unifilar_motor_svg,
+)
 from ui.guides import get_section_guide
 from ui.presenters import (
+    NBR5410_REF,
     build_conductor_result,
     build_motor_start_bundle,
     build_motorlab_handoff_bundle,
     build_protection_result,
     build_voltage_drop_result,
+    compute_schematic_it_curve,
     default_motorlab_sample_json,
     extract_conductor_metrics,
+    extract_impedance_drop_breakdown,
     extract_motor_start_metrics,
     extract_protection_metrics,
     extract_voltage_drop_metrics,
@@ -28,6 +37,8 @@ from ui.presenters import (
     format_ptbr_number,
     format_status_badge,
     get_catalog_entries,
+    get_nbr5410_warnings,
+    get_voltage_regime_options,
     handoff_scenarios_to_rows,
     render_markdown_audit_report,
     result_to_inputs_rows,
@@ -76,20 +87,36 @@ def _render_verdict_banner(result: CalculationResult) -> None:
         st.info(text)
 
 
+def _render_nbr_warnings(warnings: tuple[str, ...]) -> None:
+    for note in warnings:
+        st.warning(note)
+
+
+def _render_svg(svg_markup: str) -> None:
+    st.markdown(svg_markup, unsafe_allow_html=True)
+
+
 def _render_audit_tab(
-    result: CalculationResult, section_title: str, file_slug: str
+    result: CalculationResult,
+    section_title: str,
+    file_slug: str,
+    extra_warnings: tuple[str, ...] = (),
 ) -> None:
+    if extra_warnings:
+        st.subheader("Notas críticas da ABNT NBR 5410:2004")
+        _render_nbr_warnings(extra_warnings)
+
     st.subheader("Verificações técnicas")
     st.dataframe(
         result_to_verifications_rows(result),
-        use_container_width=True,
+        width="stretch",
         hide_index=True,
     )
 
     st.subheader("Origem das entradas e premissas")
     st.dataframe(
         result_to_inputs_rows(result),
-        use_container_width=True,
+        width="stretch",
         hide_index=True,
     )
 
@@ -109,7 +136,7 @@ def _render_audit_tab(
     for lim in result.limitations:
         st.write(f"- {lim}")
 
-    md_text = render_markdown_audit_report(result, section_title)
+    md_text = render_markdown_audit_report(result, section_title, extra_warnings)
     st.download_button(
         label="Baixar relatório de auditoria (.md)",
         data=md_text,
@@ -145,18 +172,57 @@ def _render_guide_tab(module_id: str) -> None:
     st.info(f"**Como auditar:** {guide.audit_hint}")
 
 
-def _page_overview() -> None:
+def _page_regime_selector() -> None:
     st.title("EngCalc — Auditoria de Circuitos Elétricos")
+    st.write(
+        "Escolha o regime de tensão para iniciar. Cada seção traz resultados "
+        "rastreáveis, diagramas esquemáticos, aba **Como funciona?** e "
+        "relatório de auditoria exportável."
+    )
+    options = get_voltage_regime_options()
+    cols = st.columns(len(options))
+    for col, opt in zip(cols, options):
+        with col:
+            with st.container(border=True):
+                st.subheader(opt.label)
+                st.caption(opt.standard)
+                st.write(opt.summary)
+                btn_label = (
+                    "Abrir Baixa Tensão" if opt.available else "Ver escopo de MT"
+                )
+                if st.button(btn_label, key=f"select_{opt.key}", width="stretch"):
+                    st.session_state["voltage_regime"] = opt.key
+                    st.rerun()
+
+
+def _page_medium_tension_placeholder() -> None:
+    st.title("Média Tensão (ABNT NBR 14039) — Planejado")
+    st.info(
+        "Esta área será construída na **v2**, iniciando por circuito radial "
+        "de único motor/ramal em média tensão, após auditoria do PDF oficial "
+        "da **ABNT NBR 14039** com a mesma metodologia usada na BT."
+    )
+    st.markdown(
+        "- **Etapa atual (v1):** fechamento de baixa tensão (`1.1` a `1.4` + `1.3d`).\n"
+        "- **Próxima etapa (v2):** média tensão (`ABNT NBR 14039`, único ramal).\n"
+        "- **Pós-MT:** múltiplos motores, CCM/QGBT, demanda e partida simultânea."
+    )
+    if st.button("Voltar para Baixa Tensão (BT)"):
+        st.session_state["voltage_regime"] = "bt"
+        st.rerun()
+
+
+def _page_overview() -> None:
+    st.title("EngCalc — Baixa Tensão (v1)")
     st.write(
         "Ferramenta de cálculo e verificação técnica em baixa tensão com "
         "rastreabilidade explícita de origem (**Catálogo**, **Norma**, "
-        "**Medida** e **Assumida**). Cada seção traz sua própria aba "
-        "**Como funciona?** e um relatório de auditoria exportável."
+        "**Medida** e **Assumida**)."
     )
-    st.info(
-        "Motor de referência atual: **WEG W22 IR3 Premium 7,5 kW (4P, 380 V, "
-        "15,2 A, código 11407291)**. Cláusulas da ABNT NBR 5410 seguem "
-        "sinalizadas para confirmação na edição vigente."
+    st.success(
+        f"Norma consolidada: **{NBR5410_REF}** (Tabelas 30, 35, 36, 40, 42, "
+        "47, 58 e itens 5.3.4, 5.3.5, 6.2.6, 6.2.7, 6.3.4 e 6.5.1). "
+        "Motor base: **WEG W22 IR3 Premium 7,5 kW (4P, 380 V, 15,2 A, 11407291)**."
     )
     rows = [
         {
@@ -168,54 +234,91 @@ def _page_overview() -> None:
         }
         for e in get_catalog_entries()
     ]
-    st.dataframe(rows, use_container_width=True, hide_index=True)
+    st.dataframe(rows, width="stretch", hide_index=True)
 
 
 def _page_conductor() -> None:
     st.title("Dimensionamento de condutor (BT)")
     st.caption(
         "Critério térmico em regime permanente (cobre, PVC 70 °C, método B1) e "
-        "seção mínima para circuitos de força."
+        "seção mínima para circuitos de força — ABNT NBR 5410:2004."
     )
     with st.sidebar:
         st.subheader("Parâmetros do circuito")
         ib_a = st.number_input(
-            "Corrente de projeto (A)",
+            "Corrente nominal / projeto (A)",
             min_value=0.1,
             value=15.2,
             step=0.5,
             help="Corrente nominal do motor ou carga em regime permanente.",
+        )
+        use_fs = st.checkbox(
+            "Explorar Fator de Serviço (FS)",
+            value=False,
+            help="NBR 5410, 6.5.1.3.1 Nota 1: se explorado, Ib = In × FS.",
+        )
+        fs_val = st.number_input(
+            "Fator de Serviço (FS)",
+            min_value=1.0,
+            max_value=1.5,
+            value=1.25,
+            step=0.05,
+            disabled=not use_fs,
         )
         ft = st.number_input(
             "Fator de temperatura (FT)",
             min_value=0.1,
             max_value=1.5,
             value=0.87,
-            help="Correção para temperatura ambiente (ex.: 40 °C → 0,87).",
+            help="Tabela 40 (p. 106): ex. 40 °C → 0,87.",
         )
         fa = st.number_input(
             "Fator de agrupamento (FA)",
             min_value=0.1,
             max_value=1.0,
             value=0.65,
-            help="Correção pela quantidade de circuitos no mesmo conduto.",
+            help="Tabela 42 Ref. 1 (p. 108): ex. 4 circuitos → 0,65.",
         )
         s_min = st.number_input(
             "Seção mínima de força (mm²)",
             min_value=1.5,
             value=2.5,
             step=0.5,
-            help="Limite mínimo normativo para circuitos de força.",
+            help="Tabela 47 (p. 113): 2,5 mm² Cu para circuitos de força.",
         )
 
-    res = build_conductor_result(ib_a, ft, fa, s_min)
+    eff_ib = ib_a * fs_val if use_fs else ib_a
+    res = build_conductor_result(
+        ib_a,
+        ft,
+        fa,
+        s_min,
+        service_factor=fs_val,
+        use_service_factor=use_fs,
+    )
     metrics = extract_conductor_metrics(res)
+    nbr_notes = get_nbr5410_warnings(
+        "1.1",
+        section_mm2=metrics["section_mm2"],
+        use_service_factor=use_fs,
+        service_factor=fs_val,
+    )
     _render_verdict_banner(res)
 
     tab_res, tab_audit, tab_guide = st.tabs(
         ["Resultados", "Auditoria e relatório", "Como funciona?"]
     )
     with tab_res:
+        _render_svg(
+            render_unifilar_motor_svg(
+                line_voltage_v=380.0,
+                ib_a=eff_ib,
+                section_mm2=metrics["section_mm2"],
+                length_m=80.0,
+                breaker_adj_a=eff_ib,
+                power_kw=7.5,
+            )
+        )
         c1, c2, c3, c4 = st.columns(4)
         c1.metric(
             "Seção selecionada",
@@ -233,12 +336,14 @@ def _page_conductor() -> None:
             "Fator combinado (FT×FA)",
             format_ptbr_number(metrics["f_comb"], 3),
         )
+        _render_nbr_warnings(nbr_notes)
+
         fig, ax = _make_dark_figure((6.6, 2.5))
         bars = ["Ib (projeto)", "Iz corrigida"]
-        vals = [ib_a, metrics["iz_corr_a"]]
+        vals = [eff_ib, metrics["iz_corr_a"]]
         colors = [
             _ACCENT_BLUE,
-            _ACCENT_GREEN if metrics["iz_corr_a"] >= ib_a else _ACCENT_RED,
+            _ACCENT_GREEN if metrics["iz_corr_a"] >= eff_ib else _ACCENT_RED,
         ]
         ax.bar(bars, vals, color=colors, width=0.45)
         ax.set_ylabel("Corrente (A)")
@@ -247,7 +352,9 @@ def _page_conductor() -> None:
         st.pyplot(fig)
 
     with tab_audit:
-        _render_audit_tab(res, "1.1 Dimensionamento de condutor (BT)", "1_1_condutor")
+        _render_audit_tab(
+            res, "1.1 Dimensionamento de condutor (BT)", "1_1_condutor", nbr_notes
+        )
 
     with tab_guide:
         _render_guide_tab("1.1")
@@ -257,7 +364,7 @@ def _page_voltage_drop() -> None:
     st.title("Queda de tensão em regime permanente")
     st.caption(
         "Avalia a queda percentual no alimentador e os comprimentos máximos "
-        "para a corrente de projeto e para o limite térmico do cabo."
+        "(ABNT NBR 5410:2004, 6.2.7.1–6.2.7.2, p. 115)."
     )
     with st.sidebar:
         st.subheader("Parâmetros do alimentador")
@@ -287,6 +394,16 @@ def _page_voltage_drop() -> None:
         ["Resultados", "Auditoria e relatório", "Como funciona?"]
     )
     with tab_res:
+        _render_svg(
+            render_unifilar_motor_svg(
+                line_voltage_v=v_l,
+                ib_a=ib_a,
+                section_mm2=6.0,
+                length_m=length_m,
+                breaker_adj_a=ib_a,
+                power_kw=7.5,
+            )
+        )
         c1, c2, c3, c4 = st.columns(4)
         c1.metric("Queda percentual", f"{format_ptbr_number(metrics['delta_v_pct'])}%")
         c2.metric("Queda absoluta", f"{format_ptbr_number(metrics['delta_v_v'])} V")
@@ -332,8 +449,8 @@ def _page_voltage_drop() -> None:
 def _page_motor_start() -> None:
     st.title("Partida de motor (estática)")
     st.caption(
-        "Compara a queda de tensão na partida direta, identifica o gargalo "
-        "entre rede, transformador e cabo e avalia alternativas de arranque."
+        "Queda na partida direta, diagnóstico do gargalo entre rede, trafo e "
+        "cabo e comparação de métodos — ABNT NBR 5410:2004, 6.5.1.3.3."
     )
     with st.sidebar:
         st.subheader("Motor e rede")
@@ -341,7 +458,11 @@ def _page_motor_start() -> None:
         i_n = st.number_input("Corrente nominal (A)", min_value=0.1, value=15.2)
         i_p = st.number_input("Corrente de partida Ip (A)", min_value=0.5, value=142.0)
         cos_p = st.number_input(
-            "cos φ na partida", min_value=0.05, max_value=1.0, value=0.30
+            "cos φ na partida",
+            min_value=0.05,
+            max_value=1.0,
+            value=0.30,
+            help="NBR 5410, 6.5.1.3.3 Nota 2 (p. 156): típico 0,30.",
         )
         scc = st.number_input("Curto-circuito da rede (MVA)", min_value=0.5, value=10.0)
         s_tr = st.number_input("Transformador (kVA)", min_value=10.0, value=75.0)
@@ -357,24 +478,46 @@ def _page_motor_start() -> None:
         v_l, i_n, i_p, cos_p, scc, s_tr, z_tr, length_m, r_km, x_km, lim_pct, soft_in
     )
     metrics = extract_motor_start_metrics(res)
+    breakdown = extract_impedance_drop_breakdown(
+        v_l, i_p, cos_p, scc, s_tr, z_tr, length_m, r_km, x_km
+    )
+    bottleneck = res.diagnostic.bottleneck if res.diagnostic else "cabo"
+    nbr_notes = get_nbr5410_warnings("1.3", power_kw=7.5)
     _render_verdict_banner(res)
 
     tab_res, tab_audit, tab_guide = st.tabs(
         ["Resultados", "Auditoria e relatório", "Como funciona?"]
     )
     with tab_res:
+        _render_svg(
+            render_impedance_divider_svg(
+                dv_net_pct=breakdown["dv_net_pct"],
+                dv_trafo_pct=breakdown["dv_trafo_pct"],
+                dv_cable_pct=breakdown["dv_cable_pct"],
+                bottleneck=bottleneck,
+            )
+        )
         c1, c2, c3, c4 = st.columns(4)
         c1.metric("ΔV exata (DOL)", f"{format_ptbr_number(metrics['dv_exact_pct'])}%")
         c2.metric(
             "Tensão terminal", f"{format_ptbr_number(metrics['v_terminal_pu'], 3)} pu"
         )
         c3.metric("Tempo preliminar", f"{format_ptbr_number(metrics['t_est_s'], 2)} s")
-        c4.metric("Gargalo", res.diagnostic.bottleneck if res.diagnostic else "—")
+        c4.metric("Gargalo", bottleneck)
+        _render_nbr_warnings(nbr_notes)
+
+        _render_svg(
+            render_starting_comparison_svg(
+                labels=tuple(s.method for s in scenarios),
+                currents_a=tuple(s.effective_current_a for s in scenarios),
+                drops_pct=tuple(s.delta_v_exact_pct for s in scenarios),
+                oks=tuple(s.voltage_ok for s in scenarios),
+                limit_pct=lim_pct,
+            )
+        )
 
         st.subheader("Comparação por método de partida")
-        st.dataframe(
-            scenarios_to_rows(scenarios), use_container_width=True, hide_index=True
-        )
+        st.dataframe(scenarios_to_rows(scenarios), width="stretch", hide_index=True)
 
         fig, ax = _make_dark_figure((6.8, 2.7))
         labels = [s.method for s in scenarios]
@@ -393,7 +536,9 @@ def _page_motor_start() -> None:
         st.pyplot(fig)
 
     with tab_audit:
-        _render_audit_tab(res, "1.3 Partida estática de motor", "1_3_partida_estatica")
+        _render_audit_tab(
+            res, "1.3 Partida estática de motor", "1_3_partida_estatica", nbr_notes
+        )
 
     with tab_guide:
         _render_guide_tab("1.3")
@@ -453,7 +598,7 @@ def _page_motorlab_handoff() -> None:
         st.subheader("Comparação cruzada (simulação × circuito)")
         st.dataframe(
             handoff_scenarios_to_rows(checks),
-            use_container_width=True,
+            width="stretch",
             hide_index=True,
         )
         active_sc = next(s for s in handoff.scenarios if s.method_label == chosen)
@@ -480,8 +625,8 @@ def _page_motorlab_handoff() -> None:
 def _page_protection() -> None:
     st.title("Proteção e disjuntor do motor (BT)")
     st.caption(
-        "Verifica sobrecarga, imunidade à partida, sensibilidade magnética no "
-        "fim do cabo, suportabilidade adiabática (I²t ≤ k²S²) e Icu."
+        "Sobrecarga, imunidade à partida, sensibilidade magnética no fim do "
+        "cabo, suportabilidade adiabática e Icu — ABNT NBR 5410:2004."
     )
     with st.sidebar:
         st.subheader("Circuito e disjuntor")
@@ -506,6 +651,7 @@ def _page_protection() -> None:
 
     res = build_protection_result(ib_a, iz_corr, s_mm2, i_adj, k_mag, icu_ka, i_p, t_cc)
     metrics = extract_protection_metrics(res)
+    nbr_notes = get_nbr5410_warnings("1.4", section_mm2=s_mm2)
     _render_verdict_banner(res)
 
     tab_res, tab_audit, tab_guide = st.tabs(
@@ -525,8 +671,60 @@ def _page_protection() -> None:
             "Tempo máx. do cabo",
             f"{format_ptbr_number(metrics['t_max_cable_s'] * 1000.0, 1)} ms",
         )
+        _render_nbr_warnings(nbr_notes)
 
-        fig, ax = _make_dark_figure((6.2, 2.6))
+        it_data = compute_schematic_it_curve(
+            i_adj_a=i_adj,
+            k_mag=k_mag,
+            section_mm2=s_mm2,
+            k_thermal=115.0,
+            clearing_time_s=t_cc,
+        )
+        st.subheader("Curva tempo × corrente (I×t) — esquemática")
+        fig_it, ax_it = _make_dark_figure((6.8, 3.1))
+        ax_it.loglog(
+            it_data["currents_a"],
+            it_data["t_breaker_s"],
+            color=_ACCENT_BLUE,
+            linewidth=2.2,
+            label="Disjuntor (esquemático)",
+        )
+        ax_it.loglog(
+            it_data["currents_a"],
+            it_data["t_cable_s"],
+            color=_ACCENT_RED,
+            linestyle="--",
+            linewidth=1.9,
+            label="Limite térmico do cabo (k²S²)",
+        )
+        ax_it.axvline(
+            i_p,
+            color=_ACCENT_TERRA,
+            linestyle=":",
+            linewidth=1.6,
+            label=f"Ip partida ({format_ptbr_number(i_p, 0)} A)",
+        )
+        ax_it.axvline(
+            it_data["i_mag_a"],
+            color=_ACCENT_GREEN,
+            linestyle="-.",
+            linewidth=1.4,
+            label=f"I_mag ({format_ptbr_number(it_data['i_mag_a'], 0)} A)",
+        )
+        ax_it.set_xlabel("Corrente (A)")
+        ax_it.set_ylabel("Tempo de atuação (s)")
+        ax_it.set_ylim(0.005, 500.0)
+        ax_it.legend(
+            facecolor="#1D2026",
+            edgecolor=_DARK_GRID,
+            labelcolor=_DARK_TEXT,
+            fontsize=8,
+        )
+        fig_it.tight_layout()
+        st.pyplot(fig_it)
+        st.caption(it_data["disclaimer"])
+
+        fig, ax = _make_dark_figure((6.2, 2.5))
         vals = [
             metrics["i2t_demand_a2s"] / 1e3,
             metrics["k2s2_cable_a2s"] / 1e3,
@@ -544,7 +742,9 @@ def _page_protection() -> None:
         st.pyplot(fig)
 
     with tab_audit:
-        _render_audit_tab(res, "1.4 Proteção e disjuntor (BT)", "1_4_protecao")
+        _render_audit_tab(
+            res, "1.4 Proteção e disjuntor (BT)", "1_4_protecao", nbr_notes
+        )
 
     with tab_guide:
         _render_guide_tab("1.4")
@@ -555,6 +755,21 @@ def main() -> None:
         page_title="EngCalc — Auditoria Elétrica",
         layout="wide",
     )
+    regime = st.session_state.get("voltage_regime")
+    if regime is None:
+        _page_regime_selector()
+        return
+
+    with st.sidebar:
+        st.caption("Regime de tensão")
+        if st.button("Trocar BT / MT", key="switch_regime", width="stretch"):
+            st.session_state["voltage_regime"] = None
+            st.rerun()
+
+    if regime == "mt":
+        _page_medium_tension_placeholder()
+        return
+
     pages = {
         "Visão Geral": _page_overview,
         "1.1 Condutor BT": _page_conductor,

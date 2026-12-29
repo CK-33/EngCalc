@@ -1,13 +1,15 @@
-"""Camada testável de apresentação, auditoria e orquestração da interface.
+"""Camada testável de apresentação, auditoria e orquestração da interface (M08).
 
-Centraliza a tradução de critérios técnicos para português claro, formatação
-de unidades de engenharia, extração segura de métricas e geração de relatório
-de auditoria em Markdown — mantendo `app/streamlit_app.py` enxuto e testável.
+Centraliza a tradução de critérios técnicos para português claro, referências
+confirmadas da ABNT NBR 5410:2004 (Versão Corrigida 17.03.2008), formatação de
+unidades, extração segura de métricas, curva I×t esquemática e exportação de
+relatório de auditoria em Markdown.
 """
 
 from __future__ import annotations
 
 import json
+import math
 from dataclasses import dataclass
 from typing import Any
 
@@ -42,6 +44,8 @@ from engcalc.protection import (
 )
 from engcalc.voltage_drop import check_voltage_drop
 
+NBR5410_REF = "ABNT NBR 5410:2004 (Versão Corrigida 17.03.2008)"
+
 
 @dataclass(frozen=True)
 class CatalogEntry:
@@ -52,6 +56,17 @@ class CatalogEntry:
     scope: str
     available: bool
     note: str
+
+
+@dataclass(frozen=True)
+class VoltageRegimeOption:
+    """Opção do seletor inicial de regime de tensão (BT / MT)."""
+
+    key: str
+    label: str
+    standard: str
+    available: bool
+    summary: str
 
 
 STATUS_META: dict[Status, tuple[str, str]] = {
@@ -84,6 +99,79 @@ CRITERION_LABELS: dict[str, str] = {
     "curto_circuito": "Suportabilidade adiabática (I²t ≤ k²S²)",
     "capacidade_interrupcao": "Capacidade de interrupção (Icu ≥ Icc)",
 }
+
+
+def get_voltage_regime_options() -> tuple[VoltageRegimeOption, ...]:
+    """Retorna as opções do seletor inicial Baixa / Média Tensão."""
+
+    return (
+        VoltageRegimeOption(
+            key="bt",
+            label="Baixa Tensão (BT)",
+            standard=NBR5410_REF,
+            available=True,
+            summary=(
+                "Circuitos de único motor até 1000 V CA: condutor, queda de "
+                "tensão, partida estática/dinâmica e proteção."
+            ),
+        ),
+        VoltageRegimeOption(
+            key="mt",
+            label="Média Tensão (MT)",
+            standard="ABNT NBR 14039 (próxima etapa)",
+            available=False,
+            summary=(
+                "Planejado para a v2: ramais e motores de média tensão com "
+                "auditoria dedicada da NBR 14039."
+            ),
+        ),
+    )
+
+
+def get_nbr5410_warnings(
+    module_id: str,
+    *,
+    section_mm2: float | None = None,
+    power_kw: float | None = None,
+    use_service_factor: bool = False,
+    service_factor: float = 1.0,
+) -> tuple[str, ...]:
+    """Retorna ressalvas verificadas da ABNT NBR 5410:2004 aplicáveis à seção."""
+
+    notes: list[str] = []
+    if module_id == "1.1":
+        if use_service_factor and service_factor > 1.0:
+            notes.append(
+                f"ABNT NBR 5410:2004, 6.5.1.3.1 Nota 1 (p. 155): Fator de "
+                f"Serviço ({format_ptbr_number(service_factor, 2)}) aplicado "
+                "à corrente de projeto (Ib = In × FS)."
+            )
+        else:
+            notes.append(
+                "ABNT NBR 5410:2004, 6.5.1.3.1 Nota 1 (p. 155): se o Fator de "
+                "Serviço (FS) do motor for explorado continuamente, adote "
+                "Ib ≥ In × FS (para o WEG W22, 15,2 × 1,25 = 19,0 A)."
+            )
+    elif module_id == "1.3":
+        kw = power_kw if power_kw is not None else 7.5
+        if kw > 3.7:
+            notes.append(
+                f"ABNT NBR 5410:2004, 6.5.1.2.1 Nota (p. 154): partida direta "
+                f"de motor > 3,7 kW (5 CV) — caso atual {format_ptbr_number(kw, 1)} "
+                "kW — ligada diretamente à rede pública BT exige consultar a "
+                "distribuidora local."
+            )
+    elif module_id == "1.4":
+        sec = section_mm2 if section_mm2 is not None else 6.0
+        if sec < 10.0:
+            notes.append(
+                f"ABNT NBR 5410:2004, Tabela 30 Nota 1 (p. 68): o fator "
+                f"k = 115 ainda não está normalizado para condutores de pequena "
+                f"seção (< 10 mm² — seção atual {format_ptbr_number(sec, 1)} mm²) "
+                "nem para curtos superiores a 5 s. O critério I²t ≤ k²S² vale "
+                "sob premissa explícita."
+            )
+    return tuple(notes)
 
 
 def format_status_badge(status: Status) -> tuple[str, str]:
@@ -171,21 +259,21 @@ def get_catalog_entries() -> tuple[CatalogEntry, ...]:
             "Dimensionamento de condutor (BT)",
             "Baixa tensão",
             True,
-            "Ampacidade corrigida (FT × FA) e seção mínima de força.",
+            "Tabelas 36, 40, 42, 47 e 58 da ABNT NBR 5410:2004.",
         ),
         CatalogEntry(
             "1.2",
             "Queda de tensão em regime permanente",
             "Baixa tensão",
             True,
-            "Queda unitária, comprimento máximo L_max(Ib) e crítico L*.",
+            "Limites 6.2.7.1–6.2.7.2 (4% terminal), L_max e crítico L*.",
         ),
         CatalogEntry(
             "1.3",
             "Partida de motor (estática)",
             "Baixa tensão",
             True,
-            "Diagnóstico rede/trafo/cabo e comparação de métodos.",
+            "6.5.1.3.3 (10%, cos φ = 0,3), Thevenin e comparativo.",
         ),
         CatalogEntry(
             "1.3d",
@@ -199,14 +287,21 @@ def get_catalog_entries() -> tuple[CatalogEntry, ...]:
             "Proteção e disjuntor do motor (BT)",
             "Baixa tensão",
             True,
-            "Sobrecarga, partida, sensibilidade magnética, I²t e Icu.",
+            "5.3.4.1, 5.3.5.5, 6.3.4.3.2, Tabela 30 e curva I×t esquemática.",
         ),
         CatalogEntry(
             "2.x",
             "Média tensão (ABNT NBR 14039)",
             "Planejado",
             False,
-            "Expansão para circuitos de indústrias de médio porte.",
+            "Próxima etapa (v2): ramal e motor único em média tensão.",
+        ),
+        CatalogEntry(
+            "2.m",
+            "Múltiplos motores / CCM / QGBT",
+            "Planejado",
+            False,
+            "Pós-MT: barramento compartilhado, demanda e partida simultânea.",
         ),
         CatalogEntry(
             "3.x",
@@ -303,6 +398,36 @@ def extract_motor_start_metrics(result: CalculationResult) -> dict[str, float]:
     }
 
 
+def extract_impedance_drop_breakdown(
+    line_voltage_v: float,
+    locked_rotor_current_a: float,
+    cos_phi_start: float,
+    scc_mva: float,
+    trafo_kva: float,
+    trafo_z_pct: float,
+    cable_length_m: float,
+    cable_r_ohm_km: float,
+    cable_x_ohm_km: float,
+) -> dict[str, float]:
+    """Calcula a queda linear aproximada por trecho (rede, trafo e cabo)."""
+
+    sin_phi = math.sqrt(max(0.0, 1.0 - cos_phi_start**2))
+    factor = 100.0 * math.sqrt(3.0) * locked_rotor_current_a / line_voltage_v
+
+    z_net = network_impedance_ohm(line_voltage_v, scc_mva, 0.15)
+    z_tr = transformer_impedance_ohm(line_voltage_v, trafo_kva, trafo_z_pct, 0.25)
+    z_cab = cable_impedance_ohm(cable_length_m, cable_r_ohm_km, cable_x_ohm_km)
+
+    dv_net = factor * (z_net.r_ohm * cos_phi_start + z_net.x_ohm * sin_phi)
+    dv_tr = factor * (z_tr.r_ohm * cos_phi_start + z_tr.x_ohm * sin_phi)
+    dv_cab = factor * (z_cab.r_ohm * cos_phi_start + z_cab.x_ohm * sin_phi)
+    return {
+        "dv_net_pct": dv_net,
+        "dv_trafo_pct": dv_tr,
+        "dv_cable_pct": dv_cab,
+    }
+
+
 def extract_protection_metrics(result: CalculationResult) -> dict[str, float]:
     """Extrai métricas seguras da seção 1.4."""
 
@@ -315,7 +440,58 @@ def extract_protection_metrics(result: CalculationResult) -> dict[str, float]:
     }
 
 
-def render_markdown_audit_report(result: CalculationResult, section_title: str) -> str:
+def compute_schematic_it_curve(
+    i_adj_a: float,
+    k_mag: float,
+    section_mm2: float,
+    k_thermal: float = 115.0,
+    clearing_time_s: float = 0.020,
+    n_points: int = 120,
+) -> dict[str, Any]:
+    """Gera curva tempo × corrente (I×t) esquemática didática em log-log.
+
+    NÃO substitui a curva oficial do fabricante do disjuntor-motor.
+    """
+
+    i_min = max(1.0, i_adj_a * 1.05)
+    i_max = max(i_min * 20.0, i_adj_a * k_mag * 25.0)
+    log_min = math.log10(i_min)
+    log_max = math.log10(i_max)
+    step = (log_max - log_min) / max(1, n_points - 1)
+    currents = [10.0 ** (log_min + idx * step) for idx in range(n_points)]
+
+    i_mag = i_adj_a * k_mag
+    k2s2 = (k_thermal * section_mm2) ** 2
+
+    t_breaker: list[float] = []
+    t_cable: list[float] = []
+    for cur in currents:
+        if cur >= i_mag:
+            tb = clearing_time_s
+        else:
+            ratio = max(1.05, cur / max(i_adj_a, 0.1))
+            tb = min(1000.0, max(clearing_time_s * 1.5, 40.0 / (ratio**2 - 1.0)))
+        tc = min(1000.0, max(0.002, k2s2 / (cur**2)))
+        t_breaker.append(tb)
+        t_cable.append(tc)
+
+    return {
+        "currents_a": currents,
+        "t_breaker_s": t_breaker,
+        "t_cable_s": t_cable,
+        "i_mag_a": i_mag,
+        "disclaimer": (
+            "Curva esquemática didática — não substitui a curva tempo × "
+            "corrente oficial do fabricante do disjuntor."
+        ),
+    }
+
+
+def render_markdown_audit_report(
+    result: CalculationResult,
+    section_title: str,
+    extra_warnings: tuple[str, ...] = (),
+) -> str:
     """Gera relatório de auditoria em Markdown pronto para download."""
 
     lines: list[str] = [
@@ -323,7 +499,7 @@ def render_markdown_audit_report(result: CalculationResult, section_title: str) 
         "",
         summarize_verdict_pt(result).replace("**", ""),
         "",
-        f"**Referência:** {result.standard.name} ({result.standard.edition})",
+        f"**Referência:** {NBR5410_REF}",
         "",
         "## Verificações",
         "",
@@ -349,6 +525,10 @@ def render_markdown_audit_report(result: CalculationResult, section_title: str) 
             f"| {row['Parâmetro']} | {row['Valor']} | {row['Unidade']} "
             f"| {row['Origem']} | {row['Fonte']} |"
         )
+    if extra_warnings:
+        lines.extend(["", "## Notas críticas da ABNT NBR 5410:2004", ""])
+        for note in extra_warnings:
+            lines.append(f"- {note}")
     lines.extend(["", "## Memorial de cálculo", ""])
     for step in result.steps:
         lines.append(f"- {step}")
@@ -364,26 +544,41 @@ def build_conductor_result(
     fa: float,
     min_section_mm2: float,
     origin_ib: Origin = Origin.CATALOG,
+    service_factor: float = 1.0,
+    use_service_factor: bool = False,
 ) -> CalculationResult:
     """Executa o dimensionamento térmico e seção mínima de condutor (1.1)."""
 
+    eff_ib = ib_a * service_factor if use_service_factor else ib_a
+    ib_src = (
+        f"WEG W22 11407291 × FS {format_ptbr_number(service_factor, 2)} "
+        "(NBR 5410 6.5.1.3.1 Nota 1, p. 155)"
+        if use_service_factor and service_factor > 1.0
+        else "WEG W22 11407291 / entrada do usuário"
+    )
     table = load_ampacity_table()
     return size_conductor(
-        design_current=InputValue(
-            "Ib", ib_a, "A", origin_ib, "WEG W22 11407291 / entrada do usuário"
-        ),
+        design_current=InputValue("Ib", eff_ib, "A", origin_ib, ib_src),
         temp_factor=InputValue(
-            "FT", ft, "adim", Origin.STANDARD, "Guia Prysmian Rev. 9 (Tab. 11)"
+            "FT",
+            ft,
+            "adim",
+            Origin.STANDARD,
+            "ABNT NBR 5410:2004, Tab. 40 (p. 106) / Prysmian",
         ),
         grouping_factor=InputValue(
-            "FA", fa, "adim", Origin.STANDARD, "Guia Prysmian Rev. 9 (Tab. 13)"
+            "FA",
+            fa,
+            "adim",
+            Origin.STANDARD,
+            "ABNT NBR 5410:2004, Tab. 42 Ref. 1 (p. 108) / Prysmian",
         ),
         min_section=InputValue(
             "S_min",
             min_section_mm2,
             "mm²",
             Origin.STANDARD,
-            "ABNT NBR 5410 (a confirmar)",
+            "ABNT NBR 5410:2004, 6.2.6.1.1 / Tab. 47 (p. 113)",
         ),
         table=table,
         scenario="Dimensionamento BT — seção 1.1",
@@ -423,8 +618,8 @@ def build_voltage_drop_result(
             "delta_V_lim",
             limit_pct,
             "%",
-            Origin.ASSUMED,
-            "ABNT NBR 5410 (a confirmar na norma)",
+            Origin.STANDARD,
+            "ABNT NBR 5410:2004, 6.2.7.2 (p. 115) — máx. 4% terminal",
         ),
         iz_corr_a=iz_corr_a,
         scenario="Queda de tensão BT — seção 1.2",
@@ -458,7 +653,11 @@ def build_motor_start_bundle(
             "Ip", locked_rotor_current_a, "A", Origin.CATALOG, "WEG"
         ),
         cos_phi_start=InputValue(
-            "cos_phi_p", cos_phi_start, "adim", Origin.ASSUMED, "Premissa provisória"
+            "cos_phi_p",
+            cos_phi_start,
+            "adim",
+            Origin.STANDARD,
+            "ABNT NBR 5410:2004, 6.5.1.3.3 Nota 2 (p. 156)",
         ),
         scc_mva=InputValue("Scc", scc_mva, "MVA", Origin.ASSUMED, "Premissa da rede"),
         r_x_network=InputValue("R_X_rede", 0.15, "adim", Origin.ASSUMED, "Típico"),
@@ -490,8 +689,8 @@ def build_motor_start_bundle(
             "delta_V_part_lim",
             drop_limit_pct,
             "%",
-            Origin.ASSUMED,
-            "ABNT NBR 5410 (a confirmar na norma)",
+            Origin.STANDARD,
+            "ABNT NBR 5410:2004, 6.5.1.3.3 (p. 155–156) — máx. 10%",
         ),
         torque_safety_factor=InputValue(
             "FS_torque", 1.15, "adim", Origin.ASSUMED, "Margem preliminar"
@@ -553,6 +752,12 @@ def build_protection_result(
         z_net.r_ohm + z_tr.r_ohm + z_cab.r_ohm,
         z_net.x_ohm + z_tr.x_ohm + z_cab.x_ohm,
     )
+    k_origin = Origin.ASSUMED if section_mm2 < 10.0 else Origin.STANDARD
+    k_src = (
+        "ABNT NBR 5410:2004, Tab. 30 (p. 68) — Nota 1: não normalizado < 10 mm²"
+        if section_mm2 < 10.0
+        else "ABNT NBR 5410:2004, Tab. 30 (p. 68) — Cu PVC 70→160 °C"
+    )
 
     return check_motor_protection(
         design_current=InputValue("Ib", ib_a, "A", Origin.CATALOG, "WEG 11407291"),
@@ -562,13 +767,7 @@ def build_protection_result(
         cable_section_mm2=InputValue(
             "S", section_mm2, "mm²", Origin.STANDARD, "Cabo selecionado"
         ),
-        k_thermal=InputValue(
-            "k",
-            115.0,
-            "A·s^0.5/mm²",
-            Origin.ASSUMED,
-            "Cu PVC 70 °C (a confirmar na ABNT NBR 5410)",
-        ),
+        k_thermal=InputValue("k", 115.0, "A·s^0.5/mm²", k_origin, k_src),
         breaker_adj_a=InputValue(
             "I_adj", breaker_adj_a, "A", Origin.ASSUMED, "Ajuste provisório"
         ),

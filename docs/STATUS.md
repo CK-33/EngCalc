@@ -1,22 +1,25 @@
-# STATUS — EngCalc
+# EngCalc — STATUS
 
-**Atualizado:** 2026-12-29 · **Módulo atual:** M07 (UX, auditoria e `Como funciona?` por seção) · **Base:** `27d60e5` (`M06`)
+**Última atualização:** 2026-12-29 (Módulo 08 — fechamento da v1 BT)
 
-## Feito
-- `M00` (`e81101d`): contrato de dados + ADR `001` — 9 passed.
-- `M01` (`ba37629`): `1.1` condutor BT (`4,0 mm²` WEG W22; `6,0 mm²` MD-1) — 16 passed.
-- `M02` (`8e253c2`): `1.2` queda de tensão em regime e comprimento crítico — 24 passed.
-- `M03` (`6c32b50`): `1.3` partida estática e diagnóstico de gargalo — 32 passed.
-- `M04` (deploy local): `1.4` proteção, disjuntor e curto adiabático — 39 passed esperados.
-- `M05` (deploy local): primeira versão Streamlit + `ui/presenters.py` — 45 passed esperados.
-- `M06` (`27d60e5`): adaptador de handoff dinâmico MotorLab v1 (`1.3d`) — 51/52 passed (`test_app_abre` deu timeout de `3 s`).
-- `M07` entregue no `.zip`: corrige `KeyError` na `1.1`, move métricas para helpers testados, adiciona `ui/guides.py` (`Como funciona?` dentro de cada seção), aba **Auditoria e relatório** com exportação `.md`, gráficos escuros nativos, `.streamlit/config.toml` e `timeout=15` em `tests/test_smoke.py`. Sandbox: `51/51` unitários; IDE: **`53 passed`** esperados.
+## Módulos concluídos
 
-## Backlog / Refinamento Futuro
-- Refinar premissas `assumida` com catálogos reais (ex.: WEG MPW).
-- Confirmar edição vigente da `ABNT NBR 5410`.
-- Conferir `R_ca` e `X` de `4,0 mm²` no Guia Prysmian para avaliar `4,0 mm²` em `1.2`–`1.4`.
-- Contrato **MotorLab v2:** adicionar `dv_reference`, `i2t_reference` e `rotor_model`.
+| Módulo | Commit / Pacote | Escopo | Testes |
+|---|---|---|---|
+| M00 | `e81101d` | Contrato de dados (`engcalc/core.py`) + ADR `001` | `9 passed` |
+| M01 | `ba37629` | `1.1` condutor BT (`4,0 mm²` WEG W22) + ADR `002` | `16 passed` |
+| M02 | `8e253c2` | `1.2` queda de tensão e comprimento crítico + ADR `003` | `24 passed` |
+| M03 | `6c32b50` | `1.3` partida estática e gargalo + ADR `004` | `32 passed` |
+| M04 | deploy local | `1.4` proteção, disjuntor e curto adiabático + ADR `005` | `39 passed` (esp.) |
+| M05 | deploy local | Primeira UI Streamlit + `ui/presenters.py` + ADR `006` | `45 passed` (esp.) |
+| M06 | `27d60e5` | `1.3d` handoff MotorLab v1 + ADR `007` | `51/52` (timeout `3s`) |
+| M07 | `8eb0b9a` | UX, tema escuro, auditoria visível, `Como funciona?` por seção + fix `1.1` | `53 passed` |
+| M08 | `engcalc_modulo08.zip` | Seletor BT/MT, NBR 5410 confirmada, 3 SVGs, curva `I×t`, `FS` toggle, `width="stretch"` | a validar localmente |
 
-## Próximos passos
-- **Italo / IDE:** aplicar `engcalc_modulo07.zip`, rodar `ruff` + `pytest` (esperar `53 passed`) e inspecionar visualmente via `.\run_app.bat`.
+## Roadmap seguinte
+
+1. **v2 — Média Tensão (`ABNT NBR 14039`):** auditar PDF oficial com a skill
+   `norma-audit-nbr` e implementar circuito radial de único motor/ramal.
+2. **Pós-MT — Múltiplos motores / CCM / QGBT:** lista de cargas em barramento
+   compartilhado, demanda (`P + jQ`), partida simultânea e contribuição de `Icc`.
+3. **v3 — Elementos de máquinas.**
