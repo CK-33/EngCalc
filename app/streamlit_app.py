@@ -1,4 +1,4 @@
-"""Interface Streamlit do EngCalc — Núcleo Elétrico BT v1 (M05).
+"""Interface Streamlit do EngCalc — Núcleo Elétrico BT v1 (M06).
 
 Separa apresentação (`app/`) da lógica testável (`ui/`) e dos cálculos de
 engenharia puros (`engcalc/`).
@@ -15,10 +15,13 @@ from engcalc.voltage_drop import max_length_for_drop_m
 from ui.presenters import (
     build_conductor_result,
     build_motor_start_bundle,
+    build_motorlab_handoff_bundle,
     build_protection_result,
     build_voltage_drop_result,
+    default_motorlab_sample_json,
     format_status_badge,
     get_catalog_entries,
+    handoff_scenarios_to_rows,
     result_to_inputs_rows,
     result_to_verifications_rows,
     scenarios_to_rows,
@@ -49,6 +52,8 @@ def _render_result_details(result: CalculationResult) -> None:
     if result.diagnostic is not None:
         st.subheader("Diagnóstico")
         st.write(f"**Gargalo principal:** `{result.diagnostic.bottleneck}`")
+        for warn in result.diagnostic.warnings:
+            st.warning(warn)
         for alt in result.diagnostic.alternatives:
             st.write(f"- {alt}")
 
@@ -189,6 +194,64 @@ def _page_motor_start() -> None:
     _render_result_details(res)
 
 
+def _page_motorlab_handoff() -> None:
+    st.title("1.3d — Handoff Dinâmico MotorLab v1")
+    st.caption(
+        "Importa JSON no schema `motorlab.engcalc_contract.v1` com salvaguardas "
+        "explícitas para `bus_drop`, `I²t` referido à linha e `SingleCage`."
+    )
+    c1, c2, c3 = st.columns(3)
+    dv_cab = c1.number_input("ΔV cabo M03 (%)", min_value=0.0, value=6.57, step=0.1)
+    k2s2 = c2.number_input(
+        "k²S² cabo M04 (A²·s)", min_value=1.0, value=476100.0, step=1000.0
+    )
+    lim_pct = c3.number_input("Limite ΔV partida (%)", min_value=1.0, value=10.0)
+
+    payload_text = st.text_area(
+        "Payload JSON (motorlab.engcalc_contract.v1)",
+        value=default_motorlab_sample_json(),
+        height=240,
+    )
+    try:
+        handoff, res, checks = build_motorlab_handoff_bundle(
+            payload_text,
+            cable_drop_m03_pct=dv_cab,
+            cable_k2s2_a2s=k2s2,
+            drop_limit_pct=lim_pct,
+        )
+    except ValueError as exc:
+        st.error(f"Erro ao validar payload MotorLab v1: {exc}")
+        return
+
+    method_names = [sc.method_label for sc in handoff.scenarios]
+    chosen = st.selectbox("Cenário ativo para verificação detalhada", method_names)
+    handoff, res, checks = build_motorlab_handoff_bundle(
+        payload_text,
+        selected_method=chosen,
+        cable_drop_m03_pct=dv_cab,
+        cable_k2s2_a2s=k2s2,
+        drop_limit_pct=lim_pct,
+    )
+
+    st.subheader("Comparação cruzada (MotorLab v1 × M03/M04)")
+    st.dataframe(handoff_scenarios_to_rows(checks), use_container_width=True)
+
+    active_sc = next(s for s in handoff.scenarios if s.method_label == chosen)
+    if active_sc.curve_i_of_t:
+        ts = [pt.get("t_s", 0.0) for pt in active_sc.curve_i_of_t]
+        cur = [pt.get("i_a", 0.0) for pt in active_sc.curve_i_of_t]
+        fig, ax = plt.subplots(figsize=(6.6, 2.6))
+        ax.plot(ts, cur, marker="o", linewidth=2.0, color="#1b365d")
+        ax.set_xlabel("Tempo (s)")
+        ax.set_ylabel("Corrente de linha (A)")
+        ax.set_title(f"Curva I(t) — {chosen} (SingleCage)")
+        ax.grid(alpha=0.25)
+        st.pyplot(fig)
+        plt.close(fig)
+
+    _render_result_details(res)
+
+
 def _page_protection() -> None:
     st.title("1.4 — Proteção e Disjuntor do Motor (BT)")
     c1, c2, c3, c4 = st.columns(4)
@@ -203,11 +266,13 @@ def _page_protection() -> None:
     i_p = c7.number_input("Ip partida (A)", min_value=0.5, value=142.0, step=5.0)
     t_cc = c8.number_input("t_cc (s)", min_value=0.005, value=0.020, step=0.005)
 
-    res = build_protection_result(ib_a, iz_corr, s_mm2, i_adj, k_mag, icu_ka, i_p, t_cc)
+    res = build_protection_result(
+        ib_a, iz_corr, s_mm2, i_adj, k_mag, icu_ka, i_p, t_cc
+    )
     dmap = {d.name: d.value for d in res.derived}
     m1, m2, m3 = st.columns(3)
-    m1.metric("I²t demanda", f"{dmap['I2t_demanda'] / 1e3:.1f} kA²·s")
-    m2.metric("k²S² cabo", f"{dmap['k2S2_cabo'] / 1e3:.1f} kA²·s")
+    m1.metric("I²t demanda", f"{dmap['I2t_demanda'] / 1e3:.1f} ×10³ A²·s")
+    m2.metric("k²S² cabo", f"{dmap['k2S2_cabo'] / 1e3:.1f} ×10³ A²·s")
     m3.metric("S_min adiabática", f"{dmap['S_min_cc_mm2']:.2f} mm²")
 
     fig, ax = plt.subplots(figsize=(5.8, 2.6))
@@ -228,6 +293,7 @@ def main() -> None:
         "1.1 Condutor BT": _page_conductor,
         "1.2 Queda de Tensão": _page_voltage_drop,
         "1.3 Partida Estática": _page_motor_start,
+        "1.3d Handoff MotorLab": _page_motorlab_handoff,
         "1.4 Proteção e Disjuntor": _page_protection,
     }
     choice = st.sidebar.radio("Módulos EngCalc", list(pages.keys()))

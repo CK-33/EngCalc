@@ -1,0 +1,58 @@
+{
+  "module": "M06",
+  "title": "Adaptador de handoff dinamico MotorLab v1 -> EngCalc (1.3d)",
+  "contract_schema": "motorlab.engcalc_contract.v1",
+  "base": "M05 (ui/ + Streamlit)",
+  "files": [
+    {
+      "path": "engcalc/motorlab_handoff.py",
+      "size_bytes": 20589,
+      "sha256": "cbe30d736c6a4f3976a501250ca71313653242817887d426489704731b2112c7"
+    },
+    {
+      "path": "tests/test_motorlab_handoff.py",
+      "size_bytes": 6097,
+      "sha256": "973863fdcbf79a54ae54ba2f68a50219f0e841ac93e2ff877eccc71ad97b43eb"
+    },
+    {
+      "path": "ui/presenters.py",
+      "size_bytes": 18686,
+      "sha256": "066ae9eaba803082927cca9b719d26c9e98454900c7f6b7545f117010494ddc3"
+    },
+    {
+      "path": "app/streamlit_app.py",
+      "size_bytes": 12152,
+      "sha256": "7a0cf555885dab82cc3781a002a8aea8a158c35cb6a4b749147517ccc5598bfe"
+    },
+    {
+      "path": "tests/test_ui.py",
+      "size_bytes": 2558,
+      "sha256": "163bef0bf80c40893524b965640de047b0b89e2187bd444df419c58cb3b9b832"
+    },
+    {
+      "path": "notebooks/06_motorlab_handoff.ipynb",
+      "size_bytes": 2637,
+      "sha256": "8186ff10ea73104d68b742888b55802fdf1e3d8b37af7818dbb2b1518bbb787a"
+    },
+    {
+      "path": "docs/decisoes/007_gemini_handoff_motorlab_v1.md",
+      "size_bytes": 2648,
+      "sha256": "4f94eeb1afd4eea24f58b68f9adc1b524fdd4bd1e3ec84c04f9cb7aee6d1d6cb"
+    },
+    {
+      "path": "docs/STATUS.md",
+      "size_bytes": 1969,
+      "sha256": "f15e859503005a996b2d1033e5931e740b581f9ea5858ab321c8ff4c5bd1df5a"
+    },
+    {
+      "path": "docs/EngCalc_Relatorio_M06.pdf",
+      "size_bytes": 255860,
+      "sha256": "f33a5f8c62404ecccc335223ee1bdaf323c49ec5479cb24560bfa77c2df37cb4"
+    },
+    {
+      "path": "docs/PROMPT_DEPLOY_M06.md",
+      "size_bytes": 1575,
+      "sha256": "bb1176e31e8fc6aba91944c6179e79f5a0e0dca08c5ded41eba9e1eac06171e0"
+    }
+  ]
+}

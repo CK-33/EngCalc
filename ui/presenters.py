@@ -7,6 +7,7 @@ rápidos sem depender de uma sessão ativa do Streamlit.
 
 from __future__ import annotations
 
+import json
 from dataclasses import dataclass
 from typing import Any
 
@@ -21,6 +22,13 @@ from engcalc.motor_start import (
     compare_starting_methods,
     network_impedance_ohm,
     transformer_impedance_ohm,
+)
+from engcalc.motorlab_handoff import (
+    EXPECTED_SCHEMA,
+    MotorLabHandoff,
+    ScenarioCrossCheck,
+    evaluate_motorlab_handoff,
+    parse_motorlab_handoff,
 )
 from engcalc.protection import (
     check_motor_protection,
@@ -79,6 +87,13 @@ def get_catalog_entries() -> tuple[CatalogEntry, ...]:
             "v1 — Elétrica BT",
             True,
             "Gargalo rede/trafo/cabo e cenários 'e se' (M03).",
+        ),
+        CatalogEntry(
+            "1.3d",
+            "Handoff dinâmico MotorLab v1",
+            "v1 — Elétrica BT",
+            True,
+            "Importa JSON motorlab.engcalc_contract.v1 com salvaguardas (M06).",
         ),
         CatalogEntry(
             "1.4",
@@ -378,6 +393,121 @@ def build_protection_result(
         ),
         scenario="Interface Streamlit — módulo 1.4",
     )
+
+
+def default_motorlab_sample_json() -> str:
+    """Retorna um JSON sintético no schema `motorlab.engcalc_contract.v1`."""
+
+    def _q(val: float, unit: str, origin: str = "simulated", st: str = "ok") -> dict:
+        conf = "high" if origin in {"catalog", "declared"} else "medium"
+        return {
+            "value": val,
+            "unit": unit,
+            "origin": origin,
+            "source": "exemplo-sintetico-motorlab-v1",
+            "status": st,
+            "confidence": conf,
+        }
+
+    payload = {
+        "schema": EXPECTED_SCHEMA,
+        "motor_id": "11407291",
+        "motor_source": "WEG W22 7,5 kW (exemplo sintético v1)",
+        "v_line_source_v": _q(380.0, "V", "declared"),
+        "freq_hz": _q(60.0, "Hz", "declared"),
+        "rated_current_a": _q(15.2, "A", "catalog"),
+        "locked_rotor_current_a": _q(142.0, "A", "catalog"),
+        "t_locked_cold_s": _q(14.0, "s", "catalog"),
+        "t_locked_hot_s": _q(8.0, "s", "catalog"),
+        "scenarios": [
+            {
+                "method_label": "DOL",
+                "overall_status": "warning",
+                "start_time_s": _q(0.45, "s"),
+                "peak_line_current_a": _q(130.0, "A"),
+                "max_voltage_drop_pct": _q(11.4, "%", st="warning"),
+                "i2t_start_a2s": _q(6500.0, "A2s", st="warning"),
+                "rotor_energy_j": _q(4200.0, "J"),
+                "i2t_margin_hot_pct": _q(25.0, "%"),
+                "max_consecutive_cold_starts": 3,
+                "curve_i_of_t": [
+                    {"t_s": 0.0, "i_a": 130.0},
+                    {"t_s": 0.15, "i_a": 118.0},
+                    {"t_s": 0.30, "i_a": 88.0},
+                    {"t_s": 0.45, "i_a": 15.2},
+                ],
+            },
+            {
+                "method_label": "Y-Δ (80%)",
+                "overall_status": "ok",
+                "start_time_s": _q(1.10, "s"),
+                "peak_line_current_a": _q(48.0, "A"),
+                "max_voltage_drop_pct": _q(4.2, "%"),
+                "i2t_start_a2s": _q(2100.0, "A2s"),
+                "rotor_energy_j": _q(4900.0, "J"),
+                "i2t_margin_hot_pct": _q(40.0, "%"),
+                "max_consecutive_cold_starts": 2,
+                "curve_i_of_t": [
+                    {"t_s": 0.0, "i_a": 48.0},
+                    {"t_s": 0.60, "i_a": 41.0},
+                    {"t_s": 0.90, "i_a": 54.0},
+                    {"t_s": 1.10, "i_a": 15.2},
+                ],
+            },
+        ],
+    }
+    return json.dumps(payload, indent=2, ensure_ascii=False)
+
+
+def build_motorlab_handoff_bundle(
+    payload_json: str,
+    selected_method: str | None = None,
+    cable_drop_m03_pct: float | None = 6.57,
+    cable_k2s2_a2s: float | None = 476_100.0,
+    drop_limit_pct: float = 10.0,
+) -> tuple[MotorLabHandoff, CalculationResult, tuple[ScenarioCrossCheck, ...]]:
+    """Valida JSON MotorLab v1 e cruza com os limites de M03 e M04."""
+
+    handoff = parse_motorlab_handoff(payload_json)
+    res, checks = evaluate_motorlab_handoff(
+        handoff,
+        selected_method=selected_method,
+        cable_drop_m03_pct=cable_drop_m03_pct,
+        cable_k2s2_a2s=cable_k2s2_a2s,
+        drop_limit_pct=drop_limit_pct,
+        scenario_note="Interface Streamlit — módulo 1.3d",
+    )
+    return handoff, res, checks
+
+
+def handoff_scenarios_to_rows(
+    checks: tuple[ScenarioCrossCheck, ...],
+) -> list[dict[str, str]]:
+    """Converte `ScenarioCrossCheck` em linhas legíveis para tabela na UI."""
+
+    rows: list[dict[str, str]] = []
+    for c in checks:
+        w_label, _ = format_status_badge(c.motor_winding_i2t_status)
+        rows.append(
+            {
+                "Método": c.method_label,
+                "Status MotorLab": c.motorlab_status,
+                "ΔV barramento (%)": (
+                    f"{c.dv_bus_pct:.2f}" if c.dv_bus_pct is not None else "—"
+                ),
+                "ΔV cabo M03 (%)": (
+                    f"{c.dv_cable_m03_pct:.2f}"
+                    if c.dv_cable_m03_pct is not None
+                    else "—"
+                ),
+                "I²t linha (A²·s)": (
+                    f"{c.i2t_line_a2s:.0f}" if c.i2t_line_a2s is not None else "—"
+                ),
+                "I²t motor (quente)": w_label,
+                "Modelo": c.rotor_model_tag,
+            }
+        )
+    return rows
 
 
 def scenarios_to_rows(
