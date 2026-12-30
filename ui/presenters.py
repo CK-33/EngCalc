@@ -1046,8 +1046,8 @@ def get_mt_catalog_entries() -> tuple[CatalogEntry, ...]:
             "2.3",
             "Proteção e curto-circuito MT",
             "Média tensão",
-            False,
-            "Regra 300 kVA (5.3.1), Icc_min e PE adiabático — próxima etapa.",
+            True,
+            "Regra 300 kVA (5.3.1), Icu, Icc_min, 6.2.6 e PE adiabático.",
         ),
     )
 
@@ -1141,4 +1141,59 @@ def extract_mt_voltage_drop_metrics(
         out["l_star_iz_m"] = d["l_star_iz_m"]
     if "delta_v_start_pct" in d:
         out["delta_v_start_pct"] = d["delta_v_start_pct"]
+    return out
+
+
+def build_mt_protection_result(
+    substation_kva: float,
+    device_type: str = "disjuntor_50_51",
+    icu_ka: float = 12.5,
+    icc_3f_max_ka: float = 8.0,
+    icc_3f_remote_ka: float = 6.0,
+    i_pickup_a: float = 500.0,
+    phase_section_mm2: float = 35.0,
+    t_cc_s: float = 0.20,
+    k_phase_manufacturer: float | None = None,
+    pe_material: str = "Cu",
+    pe_insulation: str = "EPR/XLPE",
+    pe_separate: bool = True,
+    icc_min_2f_ka: float | None = None,
+) -> CalculationResult:
+    """Executa o módulo 2.3 (Proteção e curto-circuito MT — NBR 14039)."""
+
+    from engcalc.mt_protection import evaluate_mt_protection
+
+    return evaluate_mt_protection(
+        substation_kva=substation_kva,
+        device_type=device_type,
+        icu_ka=icu_ka,
+        icc_3f_max_ka=icc_3f_max_ka,
+        icc_3f_remote_ka=icc_3f_remote_ka,
+        i_pickup_a=i_pickup_a,
+        phase_section_mm2=phase_section_mm2,
+        t_cc_s=t_cc_s,
+        k_phase_manufacturer=k_phase_manufacturer,
+        pe_material=pe_material,
+        pe_insulation=pe_insulation,
+        pe_separate=pe_separate,
+        icc_min_2f_ka=icc_min_2f_ka,
+    )
+
+
+def extract_mt_protection_metrics(
+    result: CalculationResult,
+) -> dict[str, float]:
+    """Extrai métricas principais do resultado 2.3 (Proteção MT)."""
+
+    d = _derived_map(result)
+    out = {
+        "icc_min_2f_ka": d["icc_min_2f_ka"],
+        "k_pe": d["k_pe"],
+        "pe_s_min_mm2": d["pe_s_min_mm2"],
+        "pe_t_max_s": d["pe_t_max_s"],
+    }
+    if "i2t_demand_a2s" in d:
+        out["i2t_demand_a2s"] = d["i2t_demand_a2s"]
+        out["k2s2_phase_a2s"] = d["k2s2_phase_a2s"]
+        out["t_max_phase_s"] = d["t_max_phase_s"]
     return out

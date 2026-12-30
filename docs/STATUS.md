@@ -38,3 +38,4 @@
 - Testes no sandbox: `8/8` (`2.2`) + `8/8` (`2.1`) + `15/15` (`UI`) = `31/31 PASSED`.
 - Mini-relatório: `EngCalc_Relatorio_M12.pdf`.
 - ADR: `docs/decisoes/013_gemini_queda_tensao_mt_nbr14039.md`.
+- **M13 (2026-12-29):** Módulo `2.3 Proteção e curto-circuito MT` (`engcalc/mt_protection.py`, `ABNT NBR 14039:2003` — `5.3.1`, `6.2.6`, `6.3.3.5.1`, `6.4.3.1.1`, Tabelas 41–42), fix do rótulo do botão MT e raw strings LaTeX (`r"""..."""`). **41/41** testes passando na sandbox (`10` novos em `tests/test_mt_protection.py`). Mini-relatório: `EngCalc_Relatorio_M13.pdf`.

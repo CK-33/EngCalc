@@ -26,6 +26,7 @@ from ui.presenters import (
     build_motor_start_bundle,
     build_motorlab_handoff_bundle,
     build_mt_conductor_result,
+    build_mt_protection_result,
     build_mt_voltage_drop_result,
     build_protection_result,
     build_voltage_drop_result,
@@ -36,6 +37,7 @@ from ui.presenters import (
     extract_impedance_drop_breakdown,
     extract_motor_start_metrics,
     extract_mt_conductor_metrics,
+    extract_mt_protection_metrics,
     extract_mt_voltage_drop_metrics,
     extract_protection_metrics,
     extract_voltage_drop_metrics,
@@ -1156,6 +1158,162 @@ def _page_mt_voltage_drop() -> None:
         )
 
 
+def _page_mt_protection() -> None:
+    st.title("Proteção e curto-circuito (MT)")
+    st.caption(
+        "Regra 300 kVA (5.3.1), Icu, falta mínima bifásica (6.3.3.5.1), "
+        "suportabilidade da fase (6.2.6) e PE adiabático (Tab. 41–42) — "
+        "ABNT NBR 14039:2003."
+    )
+    with st.sidebar:
+        st.subheader("Parâmetros de proteção MT")
+        s_sub = st.number_input(
+            "Potência da subestação (kVA)",
+            min_value=10.0,
+            value=500.0,
+            step=50.0,
+            help="5.3.1 (p. 21): > 300 kVA exige disjuntor 50/51.",
+        )
+        device_label = st.selectbox(
+            "Dispositivo geral MT",
+            ["Disjuntor com relé 50/51", "Chave + fusível (+ DJ BT)"],
+        )
+        device_type = (
+            "disjuntor_50_51"
+            if device_label.startswith("Disjuntor")
+            else "chave_fusivel"
+        )
+        icu_ka = st.number_input(
+            "Icu do disjuntor/fusível (kA)",
+            min_value=0.1,
+            value=12.5,
+            step=0.5,
+        )
+        icc_max_ka = st.number_input(
+            "Icc trifásica máxima na barra (kA)",
+            min_value=0.1,
+            value=8.0,
+            step=0.5,
+        )
+        icc_rem_ka = st.number_input(
+            "Icc trifásica remota (kA)",
+            min_value=0.1,
+            value=6.0,
+            step=0.5,
+            help="Usada para estimar Icc_min,2F = (√3/2)·Icc_3F_remoto.",
+        )
+        i_pickup = st.number_input(
+            "Ajuste de atuação I_pickup (A)",
+            min_value=1.0,
+            value=500.0,
+            step=25.0,
+        )
+        s_fase = st.number_input(
+            "Seção do condutor de fase MT (mm²)",
+            min_value=10.0,
+            value=35.0,
+            step=5.0,
+        )
+        t_cc = st.number_input(
+            "Tempo de eliminação da falta t_cc (s)",
+            min_value=0.01,
+            value=0.20,
+            step=0.05,
+            format="%.2f",
+            help="Método adiabático válido somente para t <= 5,0 s (6.4.3.1.1).",
+        )
+        has_k_fab = st.checkbox("Informar fator k da fase (fabricante)", value=False)
+        k_fab = st.number_input(
+            "k da fase MT (A·s½/mm²)",
+            min_value=10.0,
+            value=143.0,
+            step=5.0,
+            disabled=not has_k_fab,
+            help="6.2.6 (p. 41): sem tabela normativa; usar catálogo.",
+        )
+        pe_mat = st.selectbox("Material do PE", ["Cu", "Al"])
+        pe_ins = st.selectbox("Isolação (Tab. 41/42)", ["EPR/XLPE", "PVC"])
+        pe_sep = st.checkbox("PE separado (Tabela 41)", value=True)
+
+    try:
+        res = build_mt_protection_result(
+            substation_kva=s_sub,
+            device_type=device_type,
+            icu_ka=icu_ka,
+            icc_3f_max_ka=icc_max_ka,
+            icc_3f_remote_ka=icc_rem_ka,
+            i_pickup_a=i_pickup,
+            phase_section_mm2=s_fase,
+            t_cc_s=t_cc,
+            k_phase_manufacturer=k_fab if has_k_fab else None,
+            pe_material=pe_mat,
+            pe_insulation=pe_ins,
+            pe_separate=pe_sep,
+        )
+    except ValueError as exc:
+        st.error(f"Parâmetros inválidos para proteção MT: {exc}")
+        return
+
+    metrics = extract_mt_protection_metrics(res)
+    _render_verdict_banner(res)
+
+    tab_res, tab_audit, tab_guide = st.tabs(
+        ["Resultados", "Auditoria e relatório", "Como funciona?"]
+    )
+    with tab_res:
+        c1, c2, c3, c4 = st.columns(4)
+        c1.metric(
+            "Icc_min,2F remota",
+            f"{format_ptbr_number(metrics['icc_min_2f_ka'], 2)} kA",
+        )
+        c2.metric(
+            "Fator k (PE)",
+            f"{format_ptbr_number(metrics['k_pe'], 0)}",
+        )
+        c3.metric(
+            "PE mín. adiabático",
+            f"{format_ptbr_number(metrics['pe_s_min_mm2'], 2)} mm²",
+        )
+        c4.metric(
+            "Tempo t_cc",
+            f"{format_ptbr_number(t_cc, 2)} s",
+        )
+        if "i2t_demand_a2s" in metrics:
+            st.info(
+                "Fase MT (fabricante): "
+                f"I²t = {format_eng_value(metrics['i2t_demand_a2s'], 'A²·s')} "
+                f"vs k²S² = "
+                f"{format_eng_value(metrics['k2s2_phase_a2s'], 'A²·s')}."
+            )
+        if res.diagnostic and res.diagnostic.warnings:
+            for warn in res.diagnostic.warnings:
+                st.warning(warn)
+
+    with tab_audit:
+        _render_audit_tab(
+            res,
+            "2.3 Proteção e curto-circuito (MT)",
+            "2_3_protecao_mt",
+            res.diagnostic.warnings if res.diagnostic else (),
+        )
+
+    with tab_guide:
+        st.markdown(
+            r"""
+            - **Regra 300 kVA (5.3.1, p. 21):** $\le 300$ kVA admite chave +
+              fusível (+ disjuntor BT) ou disjuntor 50/51; $> 300$ kVA exige
+              exclusivamente disjuntor com relé 50/51.
+            - **Capacidade (6.3.3.5.1, p. 51):** $I_{cu} \ge I_{cc,\max}$ e
+              atuação garantida para $I_{cc,\min}$ (falta bifásica remota).
+            - **Fase MT (6.2.6, p. 41):** sem tabela normativa de $k$; exige
+              dado do fabricante para verificar $I^2 t \le k^2 S^2$.
+            - **PE adiabático (6.4.3.1.1, p. 55–56):**
+              $S_{\min} = \frac{\sqrt{I^2 t}}{k}$ válido para $t \le 5{,}0$ s
+              (Tabelas 41 e 42).
+            """
+        )
+
+
 def main() -> None:
     st.set_page_config(
         page_title="EngCalc — Auditoria Elétrica",
@@ -1176,6 +1334,7 @@ def main() -> None:
         mt_pages = {
             "2.1 Condutor MT": _page_mt_conductor,
             "2.2 Queda de tensão MT": _page_mt_voltage_drop,
+            "2.3 Proteção MT": _page_mt_protection,
         }
         with st.sidebar:
             st.subheader("Seções MT")
