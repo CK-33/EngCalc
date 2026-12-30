@@ -17,6 +17,18 @@ from dataclasses import asdict
 from pathlib import Path
 from typing import Any
 
+from api.bt_service import (
+    handle_bt_conductor,
+    handle_bt_motor_start,
+    handle_bt_protection,
+    handle_bt_voltage_drop,
+)
+from api.dependency_service import compute_invalidated_modules
+from api.mt_service import (
+    handle_mt_conductor,
+    handle_mt_protection,
+    handle_mt_voltage_drop,
+)
 from engcalc.project_engine import recalculate_project
 from engcalc.project_model import (
     SCHEMA_VERSION,
@@ -159,6 +171,64 @@ def create_app() -> Any:
             iz_map = body.get("iz_corr_map")
             return handle_safety(proj, params, iz_map)
         except (KeyError, TypeError, ValueError, ProjectValidationError) as exc:
+            raise HTTPException(status_code=422, detail=str(exc)) from exc
+
+    @app.post("/api/bt/1-1-conductor")
+    def bt_conductor(body: dict[str, Any] = Body(...)) -> dict[str, Any]:
+        try:
+            return handle_bt_conductor(body)
+        except (KeyError, TypeError, ValueError) as exc:
+            raise HTTPException(status_code=422, detail=str(exc)) from exc
+
+    @app.post("/api/bt/1-2-voltage-drop")
+    def bt_voltage_drop(body: dict[str, Any] = Body(...)) -> dict[str, Any]:
+        try:
+            return handle_bt_voltage_drop(body)
+        except (KeyError, TypeError, ValueError) as exc:
+            raise HTTPException(status_code=422, detail=str(exc)) from exc
+
+    @app.post("/api/bt/1-3-motor-start")
+    def bt_motor_start(body: dict[str, Any] = Body(...)) -> dict[str, Any]:
+        try:
+            return handle_bt_motor_start(body)
+        except (KeyError, TypeError, ValueError) as exc:
+            raise HTTPException(status_code=422, detail=str(exc)) from exc
+
+    @app.post("/api/bt/1-4-protection")
+    def bt_protection(body: dict[str, Any] = Body(...)) -> dict[str, Any]:
+        try:
+            return handle_bt_protection(body)
+        except (KeyError, TypeError, ValueError) as exc:
+            raise HTTPException(status_code=422, detail=str(exc)) from exc
+
+    @app.post("/api/mt/2-1-conductor")
+    def mt_conductor(body: dict[str, Any] = Body(...)) -> dict[str, Any]:
+        try:
+            return handle_mt_conductor(body)
+        except (KeyError, TypeError, ValueError) as exc:
+            raise HTTPException(status_code=422, detail=str(exc)) from exc
+
+    @app.post("/api/mt/2-2-voltage-drop")
+    def mt_voltage_drop(body: dict[str, Any] = Body(...)) -> dict[str, Any]:
+        try:
+            return handle_mt_voltage_drop(body)
+        except (KeyError, TypeError, ValueError) as exc:
+            raise HTTPException(status_code=422, detail=str(exc)) from exc
+
+    @app.post("/api/mt/2-3-protection")
+    def mt_protection(body: dict[str, Any] = Body(...)) -> dict[str, Any]:
+        try:
+            return handle_mt_protection(body)
+        except (KeyError, TypeError, ValueError) as exc:
+            raise HTTPException(status_code=422, detail=str(exc)) from exc
+
+    @app.post("/api/dependencies")
+    def dependencies(body: dict[str, Any] = Body(...)) -> dict[str, Any]:
+        try:
+            changed = body.get("changed_fields", [])
+            level = str(body.get("level", "BT"))
+            return compute_invalidated_modules(changed, level=level)
+        except (KeyError, TypeError, ValueError) as exc:
             raise HTTPException(status_code=422, detail=str(exc)) from exc
 
     return app
