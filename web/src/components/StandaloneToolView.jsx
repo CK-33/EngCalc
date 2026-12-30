@@ -129,6 +129,70 @@ const TOOL_CONFIG = {
   },
 };
 
+const FIELD_LABELS = {
+  circuit_id: "Circuito (opcional)",
+  design_current_a: "Corrente de projeto (A)",
+  temp_factor: "Fator de temperatura (FT)",
+  grouping_factor: "Fator de agrupamento (FA)",
+  min_section_mm2: "Seção mínima (mm²)",
+  line_voltage_v: "Tensão de linha (V)",
+  line_voltage_kv: "Tensão de linha (kV)",
+  voltage_v: "Tensão (V)",
+  length_m: "Comprimento (m)",
+  cable_length_m: "Comprimento do cabo (m)",
+  power_factor: "Fator de potência",
+  cos_phi: "Fator de potência (cos φ)",
+  cos_phi_start: "cos φ na partida",
+  r_ohm_km: "Resistência (Ω/km)",
+  x_ohm_km: "Reatância (Ω/km)",
+  cable_r_ohm_km: "Resistência do cabo (Ω/km)",
+  cable_x_ohm_km: "Reatância do cabo (Ω/km)",
+  drop_limit_pct: "Limite de queda (%)",
+  steady_limit_pct: "Limite em regime (%)",
+  iz_corr_a: "Ampacidade corrigida Iz (A)",
+  rated_current_a: "Corrente nominal (A)",
+  locked_rotor_current_a: "Corrente rotor bloqueado (A)",
+  scc_mva: "Potência de curto (MVA)",
+  r_x_network: "Relação R/X da rede",
+  trafo_kva: "Potência do trafo (kVA)",
+  trafo_z_pct: "Impedância do trafo (%)",
+  r_x_trafo: "Relação R/X do trafo",
+  rated_speed_rpm: "Rotação nominal (rpm)",
+  locked_rotor_torque_nm: "Conjugado partida (N·m)",
+  load_start_torque_nm: "Conjugado carga (N·m)",
+  motor_inertia_kg_m2: "Inércia do motor (kg·m²)",
+  load_inertia_kg_m2: "Inércia da carga (kg·m²)",
+  locked_rotor_time_hot_s: "Tempo rotor bloq. quente (s)",
+  torque_safety_factor: "Fator seg. conjugado",
+  cable_section_mm2: "Seção do cabo (mm²)",
+  k_thermal: "Fator térmico k",
+  breaker_adj_a: "Ajuste do disjuntor (A)",
+  trip_factor_i2: "Fator I₂ / Ir",
+  magnetic_factor: "Fator magnético",
+  breaker_icu_ka: "Icu do disjuntor (kA)",
+  starting_current_a: "Corrente de partida (A)",
+  start_peak_factor: "Fator de pico partida",
+  icc_bus_a: "Icc no barramento (A)",
+  icc_end_a: "Icc no fim do cabo (A)",
+  clearing_time_s: "Tempo de atuação (s)",
+  method: "Método de instalação",
+  ambient_temp_c: "Temp. ambiente (°C)",
+  substation_kva: "Potência subestação (kVA)",
+  device_type: "Dispositivo de proteção",
+  icu_ka: "Icu (kA)",
+  icc_3f_max_ka: "Icc 3φ máx. (kA)",
+  icc_3f_remote_ka: "Icc 3φ remota (kA)",
+  i_pickup_a: "Corrente pickup (A)",
+  phase_section_mm2: "Seção da fase (mm²)",
+  t_cc_s: "Tempo de curto t_cc (s)",
+};
+
+function labelForKey(key) {
+  if (FIELD_LABELS[key]) return FIELD_LABELS[key];
+  const text = key.replace(/_/g, " ");
+  return text.charAt(0).toUpperCase() + text.slice(1);
+}
+
 function resolveStatusPill(status) {
   if (status === "atende") return { cls: "ok", text: "Atende" };
   if (status === "atende_sob_premissas")
@@ -141,12 +205,34 @@ function resolveStatusPill(status) {
   return { cls: "idle", text: "Pendente" };
 }
 
-function formatCellValue(val) {
+function fmtNum(val, dec = 3) {
+  if (typeof val !== "number" || Number.isNaN(val)) return "—";
+  return val
+    .toFixed(dec)
+    .replace(/\.?0+$/, "")
+    .replace(".", ",");
+}
+
+function formatScalar(val) {
   if (val === null || val === undefined || val === "") return "—";
-  if (typeof val === "number") return val.toFixed(4).replace(/\.?0+$/, "");
-  if (typeof val === "boolean") return val ? "true" : "false";
-  if (typeof val === "object") return JSON.stringify(val);
+  if (typeof val === "number") return fmtNum(val, 4);
+  if (typeof val === "boolean") return val ? "Sim" : "Não";
   return String(val);
+}
+
+function formatVerificationRef(v) {
+  if (!v) return "—";
+  const u = v.unit ? ` ${v.unit}` : "";
+  if (v.lower_limit !== null && v.lower_limit !== undefined && v.upper_limit !== null && v.upper_limit !== undefined) {
+    return `[${formatScalar(v.lower_limit)}, ${formatScalar(v.upper_limit)}]${u}`;
+  }
+  if (v.upper_limit !== null && v.upper_limit !== undefined) {
+    return `≤ ${formatScalar(v.upper_limit)}${u}`;
+  }
+  if (v.lower_limit !== null && v.lower_limit !== undefined) {
+    return `≥ ${formatScalar(v.lower_limit)}${u}`;
+  }
+  return "—";
 }
 
 export default function StandaloneToolView({
@@ -156,7 +242,9 @@ export default function StandaloneToolView({
   onExecuted,
 }) {
   const cfg = tool ? TOOL_CONFIG[tool.id] : null;
+  const [formValues, setFormValues] = useState({});
   const [payloadText, setPayloadText] = useState("");
+  const [showRawJson, setShowRawJson] = useState(false);
   const [activeSubtab, setActiveSubtab] = useState("results");
   const [running, setRunning] = useState(false);
   const [runError, setRunError] = useState("");
@@ -164,7 +252,9 @@ export default function StandaloneToolView({
 
   useEffect(() => {
     if (!cfg) return;
+    setFormValues({ ...cfg.defaultPayload });
     setPayloadText(JSON.stringify(cfg.defaultPayload, null, 2));
+    setShowRawJson(false);
     setActiveSubtab("results");
     setRunError("");
     setResponse(null);
@@ -172,21 +262,42 @@ export default function StandaloneToolView({
 
   if (!tool || !cfg) return null;
 
+  function updateField(key, rawVal, originalType) {
+    let parsed = rawVal;
+    if (originalType === "boolean") {
+      parsed = Boolean(rawVal);
+    } else if (originalType === "number") {
+      parsed = rawVal === "" ? "" : Number(rawVal);
+    }
+    const next = { ...formValues, [key]: parsed };
+    setFormValues(next);
+    setPayloadText(JSON.stringify(next, null, 2));
+  }
+
+  function handleRestoreDefault() {
+    setFormValues({ ...cfg.defaultPayload });
+    setPayloadText(JSON.stringify(cfg.defaultPayload, null, 2));
+    setRunError("");
+  }
+
   async function handleRun() {
     setRunError("");
-    let parsed;
-    try {
-      parsed = JSON.parse(payloadText);
-    } catch (err) {
-      setRunError(`JSON inválido: ${err.message}`);
-      return;
+    let bodyToSend = formValues;
+    if (showRawJson) {
+      try {
+        bodyToSend = JSON.parse(payloadText);
+        setFormValues(bodyToSend);
+      } catch (err) {
+        setRunError(`JSON inválido: ${err.message}`);
+        return;
+      }
     }
     setRunning(true);
     try {
       const res = await fetch(cfg.endpoint, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(parsed),
+        body: JSON.stringify(bodyToSend),
       });
       const data = await res.json();
       if (!res.ok) {
@@ -206,10 +317,53 @@ export default function StandaloneToolView({
   const statusPill = response
     ? resolveStatusPill(response.overall_status)
     : null;
-  const resultEntries = Object.entries(response?.result || {});
+  const result = response?.result || null;
+  const isStructuredReport =
+    result &&
+    typeof result === "object" &&
+    (Array.isArray(result.verifications) ||
+      Array.isArray(result.derived) ||
+      Array.isArray(result.steps) ||
+      Array.isArray(result.inputs));
+
+  const derivedList = Array.isArray(result?.derived) ? result.derived : [];
+  const inputList = Array.isArray(result?.inputs) ? result.inputs : [];
+  const verificationList = Array.isArray(result?.verifications)
+    ? result.verifications
+    : [];
+  const stepList = Array.isArray(result?.steps) ? result.steps : [];
+  const hypothesesList = Array.isArray(result?.hypotheses)
+    ? result.hypotheses
+    : response?.assumptions || [];
+  const limitationsList = Array.isArray(result?.limitations)
+    ? result.limitations
+    : response?.limitations || [];
   const auditRows = response?.audit_rows || [];
-  const assumptions = response?.assumptions || [];
-  const limitations = response?.limitations || [];
+  const stdInfo = result?.standard || null;
+
+  // Build up to 6 clean KPI cards (derived + numeric verifications)
+  const kpiCards = [];
+  derivedList.slice(0, 4).forEach((d) => {
+    kpiCards.push({
+      key: `der-${d.name}`,
+      label: d.name,
+      value: formatScalar(d.value),
+      unit: d.unit || "",
+    });
+  });
+  verificationList.forEach((v) => {
+    if (kpiCards.length >= 6) return;
+    if (typeof v.value === "number") {
+      kpiCards.push({
+        key: `ver-${v.criterion}`,
+        label: v.criterion,
+        value: formatScalar(v.value),
+        unit: v.unit || "",
+      });
+    }
+  });
+
+  const payloadKeys = Object.keys(cfg.defaultPayload);
 
   return (
     <section className="cw-card standalone-card" aria-label={tool.label}>
@@ -231,18 +385,46 @@ export default function StandaloneToolView({
         </button>
       </header>
 
-      <div className="standalone-payload-box">
-        <label className="standalone-label" htmlFor={`payload-${tool.id}`}>
-          Payload JSON de entrada
-        </label>
-        <textarea
-          id={`payload-${tool.id}`}
-          className="standalone-textarea"
-          rows={9}
-          value={payloadText}
-          onChange={(e) => setPayloadText(e.target.value)}
-          spellCheck={false}
-        />
+      {/* Clean input form */}
+      <div className="standalone-form-box">
+        <div className="standalone-form-grid">
+          {payloadKeys.map((key) => {
+            const origVal = cfg.defaultPayload[key];
+            const origType = typeof origVal;
+            const currentVal = formValues[key] ?? "";
+            if (origType === "boolean") {
+              return (
+                <label key={key} className="standalone-field standalone-check">
+                  <input
+                    type="checkbox"
+                    checked={Boolean(currentVal)}
+                    onChange={(e) =>
+                      updateField(key, e.target.checked, "boolean")
+                    }
+                  />
+                  <span>{labelForKey(key)}</span>
+                </label>
+              );
+            }
+            return (
+              <label key={key} className="standalone-field">
+                <span className="standalone-field-label">
+                  {labelForKey(key)}
+                </span>
+                <input
+                  className="standalone-input"
+                  type={origType === "number" ? "number" : "text"}
+                  step={origType === "number" ? "any" : undefined}
+                  value={currentVal}
+                  onChange={(e) =>
+                    updateField(key, e.target.value, origType)
+                  }
+                />
+              </label>
+            );
+          })}
+        </div>
+
         <div className="standalone-actions">
           <button
             type="button"
@@ -255,13 +437,31 @@ export default function StandaloneToolView({
           <button
             type="button"
             className="btn-ghost"
-            onClick={() =>
-              setPayloadText(JSON.stringify(cfg.defaultPayload, null, 2))
-            }
+            onClick={handleRestoreDefault}
           >
             Restaurar exemplo
           </button>
+          <button
+            type="button"
+            className="standalone-adv-toggle"
+            onClick={() => setShowRawJson((v) => !v)}
+          >
+            {showRawJson
+              ? "Ocultar JSON avançado"
+              : "Avançado: editar JSON"}
+          </button>
         </div>
+
+        {showRawJson && (
+          <textarea
+            aria-label="Payload JSON avançado"
+            className="standalone-textarea"
+            rows={9}
+            value={payloadText}
+            onChange={(e) => setPayloadText(e.target.value)}
+            spellCheck={false}
+          />
+        )}
       </div>
 
       {runError && <div className="banner-error">{runError}</div>}
@@ -294,16 +494,162 @@ export default function StandaloneToolView({
         {activeSubtab === "results" &&
           (!response ? (
             <div className="cw-empty-box">
-              Clique em <strong>Executar verificação</strong> para consultar a
-              API real.
+              Preencha os parâmetros acima e clique em{" "}
+              <strong>Executar verificação</strong> para consultar a API real.
+            </div>
+          ) : isStructuredReport ? (
+            <div className="standalone-results">
+              {/* a) KPI Strip */}
+              {kpiCards.length > 0 && (
+                <div className="standalone-kpi-grid">
+                  {kpiCards.map((kpi) => (
+                    <div key={kpi.key} className="standalone-kpi-card">
+                      <div className="standalone-kpi-label">{kpi.label}</div>
+                      <div className="standalone-kpi-value">
+                        {kpi.value}
+                        {kpi.unit && (
+                          <span className="standalone-kpi-unit">
+                            {kpi.unit}
+                          </span>
+                        )}
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              )}
+
+              {/* b) Verifications list */}
+              {verificationList.length > 0 && (
+                <div className="standalone-block">
+                  <h3 className="standalone-block-title">Verificações</h3>
+                  <div className="fact-list">
+                    {verificationList.map((v, idx) => {
+                      const pill = resolveStatusPill(v.status);
+                      return (
+                        <div
+                          key={`${v.criterion}-${idx}`}
+                          className="standalone-ver-row"
+                        >
+                          <div className="standalone-ver-main">
+                            <span className="fact-text">{v.criterion}</span>
+                            {v.note && (
+                              <span className="fact-meta">{v.note}</span>
+                            )}
+                          </div>
+                          <div className="standalone-ver-val">
+                            {v.value !== null && v.value !== undefined
+                              ? `${formatScalar(v.value)}${v.unit ? ` ${v.unit}` : ""}`
+                              : "—"}
+                          </div>
+                          <div className="standalone-ver-ref">
+                            {formatVerificationRef(v)}
+                          </div>
+                          <span className={`status-pill ${pill.cls}`}>
+                            {pill.text}
+                          </span>
+                        </div>
+                      );
+                    })}
+                  </div>
+                </div>
+              )}
+
+              {/* c) Calculation steps */}
+              {stepList.length > 0 && (
+                <div className="standalone-block">
+                  <h3 className="standalone-block-title">
+                    Passo a passo do cálculo
+                  </h3>
+                  <ol className="standalone-steps">
+                    {stepList.map((step, i) => (
+                      <li key={i}>{step}</li>
+                    ))}
+                  </ol>
+                </div>
+              )}
+
+              {/* d) Hypotheses & Limitations */}
+              {(hypothesesList.length > 0 || limitationsList.length > 0) && (
+                <div className="standalone-meta-grid">
+                  {hypothesesList.length > 0 && (
+                    <div className="cw-guide-box">
+                      <div className="cw-guide-title">Premissas</div>
+                      <ul className="standalone-list">
+                        {hypothesesList.map((item, i) => (
+                          <li key={i}>{item}</li>
+                        ))}
+                      </ul>
+                    </div>
+                  )}
+                  {limitationsList.length > 0 && (
+                    <div className="cw-guide-box">
+                      <div className="cw-guide-title">Limitações</div>
+                      <ul className="standalone-list">
+                        {limitationsList.map((item, i) => (
+                          <li key={i}>{item}</li>
+                        ))}
+                      </ul>
+                    </div>
+                  )}
+                </div>
+              )}
+
+              {/* e) Inputs & Derived table */}
+              {(inputList.length > 0 || derivedList.length > 0) && (
+                <div className="standalone-block">
+                  <h3 className="standalone-block-title">
+                    Entradas e grandezas derivadas
+                  </h3>
+                  <div className="cw-table-wrap">
+                    <table className="mini-table">
+                      <thead>
+                        <tr>
+                          <th>Parâmetro</th>
+                          <th>Valor</th>
+                          <th>Unidade</th>
+                          <th>Origem / Fórmula</th>
+                        </tr>
+                      </thead>
+                      <tbody>
+                        {inputList.map((inp, i) => (
+                          <tr key={`inp-${i}`}>
+                            <td>
+                              <strong>{inp.name}</strong>
+                            </td>
+                            <td>{formatScalar(inp.value)}</td>
+                            <td>{inp.unit || "—"}</td>
+                            <td>
+                              {inp.origin
+                                ? `${inp.origin}${inp.source ? ` · ${inp.source}` : ""}`
+                                : inp.source || "—"}
+                            </td>
+                          </tr>
+                        ))}
+                        {derivedList.map((der, i) => (
+                          <tr key={`der-${i}`}>
+                            <td>
+                              <strong>{der.name}</strong>
+                            </td>
+                            <td>{formatScalar(der.value)}</td>
+                            <td>{der.unit || "—"}</td>
+                            <td>{der.formula || "—"}</td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
+                </div>
+              )}
             </div>
           ) : (
-            <div className="inspector-grid">
-              {resultEntries.map(([key, val]) => (
-                <div key={key} className="kv-card">
-                  <div className="kv-label">{key}</div>
-                  <div className="kv-value standalone-kv">
-                    {formatCellValue(val)}
+            <div className="standalone-kpi-grid">
+              {Object.entries(result || {}).map(([key, val]) => (
+                <div key={key} className="standalone-kpi-card">
+                  <div className="standalone-kpi-label">
+                    {labelForKey(key)}
+                  </div>
+                  <div className="standalone-kpi-value">
+                    {formatScalar(val)}
                   </div>
                 </div>
               ))}
@@ -317,6 +663,23 @@ export default function StandaloneToolView({
             </div>
           ) : (
             <div className="cw-section">
+              {stdInfo && (
+                <div className="cw-guide-box">
+                  <div className="cw-guide-title">Referência normativa</div>
+                  <div className="standalone-std-row">
+                    <span>
+                      <strong>Nome:</strong> {stdInfo.name || "—"}
+                    </span>
+                    <span>
+                      <strong>Edição:</strong> {stdInfo.edition || "—"}
+                    </span>
+                    <span>
+                      <strong>Cláusula / Tabela:</strong> {stdInfo.item || "—"}
+                    </span>
+                  </div>
+                </div>
+              )}
+
               <div className="cw-table-wrap">
                 <table className="mini-table cw-audit-table">
                   <thead>
@@ -342,7 +705,7 @@ export default function StandaloneToolView({
                               {pill.text}
                             </span>
                           </td>
-                          <td>{formatCellValue(row.calculated_value)}</td>
+                          <td>{formatScalar(row.calculated_value)}</td>
                           <td>{row.reference ?? "—"}</td>
                           <td>{row.source}</td>
                           <td>{row.reason ?? "—"}</td>
@@ -352,31 +715,6 @@ export default function StandaloneToolView({
                   </tbody>
                 </table>
               </div>
-
-              {(assumptions.length > 0 || limitations.length > 0) && (
-                <div className="standalone-meta-grid">
-                  {assumptions.length > 0 && (
-                    <div className="cw-guide-box">
-                      <div className="cw-guide-title">Premissas</div>
-                      <ul className="standalone-list">
-                        {assumptions.map((item, i) => (
-                          <li key={i}>{item}</li>
-                        ))}
-                      </ul>
-                    </div>
-                  )}
-                  {limitations.length > 0 && (
-                    <div className="cw-guide-box">
-                      <div className="cw-guide-title">Limitações</div>
-                      <ul className="standalone-list">
-                        {limitations.map((item, i) => (
-                          <li key={i}>{item}</li>
-                        ))}
-                      </ul>
-                    </div>
-                  )}
-                </div>
-              )}
             </div>
           ))}
 
@@ -385,6 +723,11 @@ export default function StandaloneToolView({
             <div className="cw-guide-title">
               {tool.label} · {cfg.norm}
             </div>
+            {result?.problem && (
+              <p style={{ marginBottom: 8 }}>
+                <strong>Objetivo:</strong> {result.problem}
+              </p>
+            )}
             <p>{cfg.guide}</p>
           </div>
         )}
