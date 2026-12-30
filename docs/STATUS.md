@@ -31,3 +31,10 @@
 - `ui/presenters.py` e `app/streamlit_app.py`: seletor **Média Tensão** habilitado com página `2.1 Condutor MT` (Resultados, Auditoria e Como funciona?).
 - Testes no sandbox: `8/8` (`test_mt_conductor.py`) + `15/15` (`test_ui.py`) = **`23/23 PASSED`**.
 - ADR: `docs/decisoes/012_gemini_condutor_mt_nbr14039.md`.
+
+## M12 — v2 Módulo 2.2: Queda de tensão MT (ABNT NBR 14039:2003, 2026-12-29)
+- `engcalc/mt_voltage_drop.py`: regime <= 5% (`6.2.7.1`) e partida por limite do equipamento (`6.2.7.2`, sem teto fixo de 10%), `L_max(Ib)` e `L*(Iz_corr)`.
+- `ui/presenters.py` e `app/streamlit_app.py`: navegação lateral MT com `2.1` e `2.2`.
+- Testes no sandbox: `8/8` (`2.2`) + `8/8` (`2.1`) + `15/15` (`UI`) = `31/31 PASSED`.
+- Mini-relatório: `EngCalc_Relatorio_M12.pdf`.
+- ADR: `docs/decisoes/013_gemini_queda_tensao_mt_nbr14039.md`.

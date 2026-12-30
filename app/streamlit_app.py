@@ -26,6 +26,7 @@ from ui.presenters import (
     build_motor_start_bundle,
     build_motorlab_handoff_bundle,
     build_mt_conductor_result,
+    build_mt_voltage_drop_result,
     build_protection_result,
     build_voltage_drop_result,
     compute_schematic_it_curve,
@@ -35,6 +36,7 @@ from ui.presenters import (
     extract_impedance_drop_breakdown,
     extract_motor_start_metrics,
     extract_mt_conductor_metrics,
+    extract_mt_voltage_drop_metrics,
     extract_protection_metrics,
     extract_voltage_drop_metrics,
     format_eng_value,
@@ -860,12 +862,6 @@ def _page_mt_conductor() -> None:
     )
 
     with st.sidebar:
-        st.subheader("Seções MT")
-        st.radio(
-            "Navegação MT",
-            ["2.1 Condutor MT"],
-            label_visibility="collapsed",
-        )
         st.subheader("Parâmetros do alimentador MT")
         input_mode = st.radio(
             "Entrada da carga",
@@ -1036,6 +1032,130 @@ def _page_mt_conductor() -> None:
         )
 
 
+def _page_mt_voltage_drop() -> None:
+    from engcalc.mt_conductor import MT_NOMINAL_VOLTAGES_KV
+
+    st.title("Queda de tensão (MT)")
+    st.caption(
+        "Regime permanente (<= 5%, 6.2.7.1) e partida por limite do "
+        "equipamento (6.2.7.2) — ABNT NBR 14039:2003 (p. 41)."
+    )
+    with st.sidebar:
+        st.subheader("Parâmetros do alimentador MT")
+        v_kv = st.selectbox(
+            "Tensão nominal de linha (kV)",
+            options=list(MT_NOMINAL_VOLTAGES_KV),
+            index=3,
+            format_func=lambda v: f"{format_ptbr_number(v, 2)} kV",
+            key="mt_vd_vkv",
+        )
+        ib_a = st.number_input(
+            "Corrente de projeto Ib (A)", min_value=0.1, value=50.0, step=5.0
+        )
+        length_m = st.number_input(
+            "Comprimento do trecho (m)", min_value=1.0, value=500.0, step=50.0
+        )
+        r_km = st.number_input(
+            "Resistência CA R (Ω/km)", min_value=0.0, value=0.50, format="%.3f"
+        )
+        x_km = st.number_input(
+            "Reatância X (Ω/km)", min_value=0.0, value=0.12, format="%.3f"
+        )
+        cos_phi = st.number_input(
+            "Fator de potência (cos φ)", min_value=0.1, max_value=1.0, value=0.85
+        )
+        lim_pct = st.number_input(
+            "Limite de regime (%)", min_value=0.5, value=5.0, step=0.5
+        )
+        check_start = st.checkbox("Verificar partida MT (6.2.7.2)", value=False)
+        ip_a = st.number_input(
+            "Corrente de partida Ip (A)",
+            min_value=1.0,
+            value=300.0,
+            disabled=not check_start,
+        )
+        cos_st = st.number_input(
+            "cos φ na partida",
+            min_value=0.1,
+            max_value=1.0,
+            value=0.30,
+            disabled=not check_start,
+        )
+        lim_st = st.number_input(
+            "Limite do equipamento na partida (%)",
+            min_value=1.0,
+            value=15.0,
+            disabled=not check_start,
+        )
+
+    try:
+        res = build_mt_voltage_drop_result(
+            design_current_a=ib_a,
+            line_voltage_kv=v_kv,
+            length_m=length_m,
+            r_ohm_km=r_km,
+            x_ohm_km=x_km,
+            cos_phi=cos_phi,
+            steady_limit_pct=lim_pct,
+            start_current_a=ip_a if check_start else None,
+            start_cos_phi=cos_st if check_start else None,
+            start_limit_pct=lim_st if check_start else None,
+        )
+    except ValueError as exc:
+        st.error(f"Parâmetros inválidos para queda de tensão MT: {exc}")
+        return
+
+    metrics = extract_mt_voltage_drop_metrics(res)
+    _render_verdict_banner(res)
+
+    tab_res, tab_audit, tab_guide = st.tabs(
+        ["Resultados", "Auditoria e relatório", "Como funciona?"]
+    )
+    with tab_res:
+        c1, c2, c3, c4 = st.columns(4)
+        c1.metric(
+            "Queda em regime",
+            f"{format_ptbr_number(metrics['delta_v_pct'], 3)}%",
+        )
+        c2.metric("Queda absoluta", f"{format_ptbr_number(metrics['delta_v_v'], 1)} V")
+        c3.metric(
+            "L máximo (Ib)",
+            f"{format_ptbr_number(metrics['l_max_ib_m'], 1)} m",
+        )
+        c4.metric(
+            "Coeficiente k_v",
+            f"{format_ptbr_number(metrics['kv'], 3)} V/A·km",
+        )
+        if "delta_v_start_pct" in metrics:
+            st.info(
+                "Queda na partida MT: "
+                f"{format_ptbr_number(metrics['delta_v_start_pct'], 2)}% "
+                f"(limite do equipamento: {format_ptbr_number(lim_st, 1)}%)."
+            )
+        if res.diagnostic and res.diagnostic.warnings:
+            for warn in res.diagnostic.warnings:
+                st.warning(warn)
+
+    with tab_audit:
+        _render_audit_tab(
+            res,
+            "2.2 Queda de tensão (MT)",
+            "2_2_queda_mt",
+            res.diagnostic.warnings if res.diagnostic else (),
+        )
+
+    with tab_guide:
+        st.markdown(
+            r"""
+            - **Fórmula:** $k_v = \sqrt{3}(R\cos\varphi + X\sin\varphi)$
+            - **Regime (6.2.7.1, p. 41):** queda máxima ≤ 5% da origem até o
+              ponto de utilização.
+            - **Partida (6.2.7.2, p. 41):** admite valor superior conforme
+              norma/limite do equipamento (sem teto fixo de 10%).
+            """
+        )
+
+
 def main() -> None:
     st.set_page_config(
         page_title="EngCalc — Auditoria Elétrica",
@@ -1053,7 +1173,18 @@ def main() -> None:
             st.rerun()
 
     if regime == "mt":
-        _page_mt_conductor()
+        mt_pages = {
+            "2.1 Condutor MT": _page_mt_conductor,
+            "2.2 Queda de tensão MT": _page_mt_voltage_drop,
+        }
+        with st.sidebar:
+            st.subheader("Seções MT")
+            mt_choice = st.radio(
+                "Navegação MT",
+                list(mt_pages.keys()),
+                label_visibility="collapsed",
+            )
+        mt_pages[mt_choice]()
         return
 
     pages = {

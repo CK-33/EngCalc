@@ -1039,8 +1039,8 @@ def get_mt_catalog_entries() -> tuple[CatalogEntry, ...]:
             "2.2",
             "Queda de tensão MT",
             "Média tensão",
-            False,
-            "Limite de 5% em regime permanente (6.2.7.1) — próxima etapa.",
+            True,
+            "Limite 5% regime (6.2.7.1) e partida por equip. (6.2.7.2).",
         ),
         CatalogEntry(
             "2.3",
@@ -1091,3 +1091,54 @@ def extract_mt_conductor_metrics(
         "margin_a": d["Folga_termica"],
         "pe_min_mm2": d["PE_minimo"],
     }
+
+
+def build_mt_voltage_drop_result(
+    design_current_a: float,
+    line_voltage_kv: float = 13.8,
+    length_m: float = 500.0,
+    r_ohm_km: float = 0.5,
+    x_ohm_km: float = 0.12,
+    cos_phi: float = 0.85,
+    steady_limit_pct: float = 5.0,
+    iz_corr_a: float | None = None,
+    start_current_a: float | None = None,
+    start_cos_phi: float | None = None,
+    start_limit_pct: float | None = None,
+) -> CalculationResult:
+    """Executa o módulo 2.2 (Queda de tensão MT — NBR 14039:2003)."""
+
+    from engcalc.mt_voltage_drop import evaluate_mt_voltage_drop
+
+    return evaluate_mt_voltage_drop(
+        design_current_a=design_current_a,
+        line_voltage_kv=line_voltage_kv,
+        length_m=length_m,
+        r_ohm_km=r_ohm_km,
+        x_ohm_km=x_ohm_km,
+        cos_phi=cos_phi,
+        steady_limit_pct=steady_limit_pct,
+        iz_corr_a=iz_corr_a,
+        start_current_a=start_current_a,
+        start_cos_phi=start_cos_phi,
+        start_limit_pct=start_limit_pct,
+    )
+
+
+def extract_mt_voltage_drop_metrics(
+    result: CalculationResult,
+) -> dict[str, float]:
+    """Extrai métricas principais do resultado 2.2 (Queda de tensão MT)."""
+
+    d = _derived_map(result)
+    out = {
+        "kv": d["kv"],
+        "delta_v_v": d["delta_v_v"],
+        "delta_v_pct": d["delta_v_pct"],
+        "l_max_ib_m": d["l_max_ib_m"],
+    }
+    if "l_star_iz_m" in d:
+        out["l_star_iz_m"] = d["l_star_iz_m"]
+    if "delta_v_start_pct" in d:
+        out["delta_v_start_pct"] = d["delta_v_start_pct"]
+    return out
