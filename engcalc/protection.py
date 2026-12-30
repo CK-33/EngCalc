@@ -121,6 +121,7 @@ def check_motor_protection(
     overload_ok = (i_b <= i_adj <= iz_c) and (i_2 <= i_2_lim)
     start_immune_ok = i_mag >= i_start_guard
     mag_sens_ok = icc_end >= i_mag
+    thermal_cc_adiabatic_valid = t_cc <= 5.0
     thermal_cc_ok = i2t_demand <= k2s2_cap
     icu_ok = icc_bus <= icu_a
 
@@ -196,12 +197,26 @@ def check_motor_protection(
         ),
         Verification(
             criterion="curto_circuito",
-            status=Status.PASS if thermal_cc_ok else Status.FAIL,
-            value=i2t_demand,
-            unit="A²·s",
+            status=(
+                (Status.PASS if thermal_cc_ok else Status.FAIL)
+                if thermal_cc_adiabatic_valid
+                else Status.NOT_VERIFIED
+            ),
+            value=i2t_demand if thermal_cc_adiabatic_valid else t_cc,
+            unit="A²·s" if thermal_cc_adiabatic_valid else "s",
             standard=standard,
-            upper_limit=k2s2_cap,
-            margin=k2s2_cap - i2t_demand,
+            upper_limit=k2s2_cap if thermal_cc_adiabatic_valid else 5.0,
+            margin=(
+                (k2s2_cap - i2t_demand) if thermal_cc_adiabatic_valid else (5.0 - t_cc)
+            ),
+            note=(
+                ""
+                if thermal_cc_adiabatic_valid
+                else (
+                    f"Tempo t_cc = {t_cc:.3f} s excede o limite adiabático "
+                    "de 5,0 s (NBR 5410)."
+                )
+            ),
             assumptions=("Aquecimento adiabático para t_cc curto (cobre PVC 70 °C).",),
             warnings=(
                 f"t_max_cabo={t_max_cable:.4f} s vs. t_cc={t_cc:.4f} s.",

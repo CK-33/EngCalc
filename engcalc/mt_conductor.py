@@ -278,7 +278,7 @@ def size_mt_conductor(
     verifications = (
         Verification(
             criterion="Ampacidade em regime permanente (Ib <= Iz_corr)",
-            status=Status.PASS if iz_corr_a >= design_current_a else Status.FAIL,
+            status=Status.PASS if iz_corr_a >= design_current_a - 1e-9 else Status.FAIL,
             value=iz_corr_a,
             unit="A",
             standard=MT_STD_REF,

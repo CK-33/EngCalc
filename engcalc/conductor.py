@@ -314,7 +314,7 @@ def size_conductor(
         "Não verifica queda de tensão (1.2), partida (1.3) nem proteção (1.4).",
         "Não cobre proteção contra choques elétricos nem condutor neutro/PE.",
         "Tabela Prysmian Rev. 9 é fonte secundária; confirmar edição da NBR 5410.",
-        "A faixa da tabela atual cobre apenas 2,5 a 10,0 mm².",
+        "A faixa da tabela atual cobre apenas 1,5 a 1000,0 mm².",
     )
 
     return CalculationResult(

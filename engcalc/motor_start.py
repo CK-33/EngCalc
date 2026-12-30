@@ -434,7 +434,11 @@ def check_motor_start_static(
     status = consolidate_status(
         verifications=verifications,
         inputs=inputs,
-        required_criteria=("queda_tensao_partida", "conjugado_partida"),
+        required_criteria=(
+            "queda_tensao_partida",
+            "conjugado_partida",
+            "tempo_aceleracao_preliminar",
+        ),
     )
 
     parts = [
