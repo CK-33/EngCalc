@@ -3,8 +3,40 @@ import ProjectExplorer, { PHASE1_TOOLS } from "./components/ProjectExplorer.jsx"
 import CircuitWorkspace from "./components/CircuitWorkspace.jsx";
 import BottomDock from "./components/BottomDock.jsx";
 import StandaloneToolView from "./components/StandaloneToolView.jsx";
+import EntityEditorModal from "./components/EntityEditorModal.jsx";
+import ScenariosView from "./components/ScenariosView.jsx";
+import {
+  createScenario,
+  deriveOverallStatus,
+} from "./utils/scenarioDiff.js";
+import {
+  addOrUpdateBus,
+  addOrUpdateCircuit,
+  deleteBus,
+  deleteCircuit,
+} from "./utils/projectMutations.js";
+import {
+  cloneProject,
+  createEmptyProject,
+  slugProjectId,
+} from "./utils/projectTemplates.js";
+import { buildUnifilarLayout } from "./utils/unifilarLayout.js";
 
 const STORAGE_KEY = "engcalc_projects_v17b";
+const SCENARIOS_STORAGE_KEY = "engcalc_scenarios_v21a";
+
+function loadSavedScenarios() {
+  try {
+    const raw = localStorage.getItem(SCENARIOS_STORAGE_KEY);
+    if (!raw) return {};
+    const parsed = JSON.parse(raw);
+    return parsed && typeof parsed === "object" && !Array.isArray(parsed)
+      ? parsed
+      : {};
+  } catch {
+    return {};
+  }
+}
 
 const STATUS_COLOR = {
   atende: "#d7f85a",
@@ -35,19 +67,6 @@ function statusPillInfo(status) {
     return { cls: "warn", text: "Não verif." };
   if (status === "nao_atende") return { cls: "fail", text: "Revisar" };
   return { cls: "idle", text: "Pendente" };
-}
-
-function slugProjectId(name) {
-  return (
-    "PRJ-" +
-    name
-      .toLowerCase()
-      .replace(/[^a-z0-9]+/g, "-")
-      .replace(/^-|-$/g, "")
-      .slice(0, 18) +
-    "-" +
-    Math.random().toString(36).slice(2, 5)
-  );
 }
 
 function loadSavedProjects() {
@@ -85,6 +104,16 @@ export default function App() {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [lastSyncMsg, setLastSyncMsg] = useState("");
+  const [lastSavedAt, setLastSavedAt] = useState("");
+  const [newProjectModalOpen, setNewProjectModalOpen] = useState(false);
+  const [newProjectName, setNewProjectName] = useState("");
+  const [newProjectMode, setNewProjectMode] = useState("empty");
+  const [entityModal, setEntityModal] = useState(null);
+  const [entityModalError, setEntityModalError] = useState("");
+  const [scenariosByProject, setScenariosByProject] = useState(() =>
+    loadSavedScenarios()
+  );
+  const [selectedScenarioId, setSelectedScenarioId] = useState(null);
 
   function pushHistory(type, message) {
     const entry = {
@@ -106,11 +135,163 @@ export default function App() {
     if (projects.length > 0) {
       try {
         localStorage.setItem(STORAGE_KEY, JSON.stringify(projects));
+        setLastSavedAt(
+          new Date().toLocaleTimeString("pt-BR", {
+            hour: "2-digit",
+            minute: "2-digit",
+          })
+        );
       } catch {
         // Ignore quota errors on restricted environments.
       }
     }
   }, [projects]);
+
+  useEffect(() => {
+    try {
+      localStorage.setItem(
+        SCENARIOS_STORAGE_KEY,
+        JSON.stringify(scenariosByProject)
+      );
+    } catch {
+      // Ignore quota errors on restricted environments.
+    }
+  }, [scenariosByProject]);
+
+  const activeScenarios = useMemo(
+    () => (activeId ? scenariosByProject[activeId] || [] : []),
+    [scenariosByProject, activeId]
+  );
+
+  function handleCreateScenario(name, description) {
+    if (!activeId || !project) return;
+    const scen = createScenario(project, name, description);
+    setScenariosByProject((prev) => ({
+      ...prev,
+      [activeId]: [scen, ...(prev[activeId] || [])],
+    }));
+    setSelectedScenarioId(scen.id);
+    pushHistory("Cenário", `Criado: ${scen.name}`);
+  }
+
+  function handleUpdateScenarioCircuit(scenarioId, circuitId, patch) {
+    if (!activeId) return;
+    setScenariosByProject((prev) => {
+      const list = prev[activeId] || [];
+      const nextList = list.map((scen) => {
+        if (scen.id !== scenarioId) return scen;
+        const nextProject = JSON.parse(JSON.stringify(scen.projectData));
+        let linkedCableId = null;
+        nextProject.circuits = (nextProject.circuits || []).map((c) => {
+          if (c.id !== circuitId) return c;
+          linkedCableId = c.cable_id || null;
+          return { ...c, ...patch };
+        });
+        if (linkedCableId && typeof patch.length_m === "number") {
+          nextProject.cables = (nextProject.cables || []).map((cb) =>
+            cb.id === linkedCableId ? { ...cb, length_m: patch.length_m } : cb
+          );
+        }
+        return {
+          ...scen,
+          projectData: nextProject,
+          overallStatus: "nao_verificado",
+        };
+      });
+      return { ...prev, [activeId]: nextList };
+    });
+  }
+
+  async function handleRecalculateScenario(scenario) {
+    if (!activeId || !scenario?.projectData) return;
+    const calcRes = await fetch("/api/recalculate", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ project: scenario.projectData, force: true }),
+    });
+    const calcData = await calcRes.json();
+    if (!calcRes.ok) {
+      throw new Error(calcData.detail || "Falha no recálculo do cenário");
+    }
+
+    const safRes = await fetch("/api/safety", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ project: calcData.project }),
+    });
+    const safData = await safRes.json();
+    if (!safRes.ok) {
+      throw new Error(safData.detail || "Falha na varredura do cenário");
+    }
+
+    const nextCalc = {};
+    (calcData.circuit_reports || []).forEach((r) => {
+      nextCalc[r.circuit_id] = r;
+    });
+    const nextSaf = {};
+    (safData.circuit_reports || []).forEach((r) => {
+      nextSaf[r.circuit_id] = r;
+    });
+
+    const overallStatus = deriveOverallStatus(nextSaf, nextCalc);
+    const lastRunAt = new Date().toLocaleTimeString("pt-BR", {
+      hour: "2-digit",
+      minute: "2-digit",
+    });
+
+    setScenariosByProject((prev) => ({
+      ...prev,
+      [activeId]: (prev[activeId] || []).map((item) =>
+        item.id === scenario.id
+          ? {
+              ...item,
+              projectData: calcData.project,
+              calcMap: nextCalc,
+              safetyMap: nextSaf,
+              busLoads: calcData.bus_loads || {},
+              overallStatus,
+              lastRunAt,
+            }
+          : item
+      ),
+    }));
+  }
+
+  function handlePromoteScenario(scenario) {
+    if (!activeId || !scenario?.projectData) return;
+    const nextProject = JSON.parse(JSON.stringify(scenario.projectData));
+    setProjects((prev) =>
+      prev.map((item) =>
+        item.uid === activeId
+          ? {
+              ...item,
+              name: nextProject.name || item.name,
+              data: nextProject,
+            }
+          : item
+      )
+    );
+    pushHistory("Cenário", `Promovido: ${scenario.name}`);
+    setActiveNav({ kind: "overview" });
+    runCascadeAndSafety(nextProject, { force: false });
+  }
+
+  function handleDeleteScenario(scenarioId) {
+    if (!activeId) return;
+    const target = (scenariosByProject[activeId] || []).find(
+      (s) => s.id === scenarioId
+    );
+    setScenariosByProject((prev) => ({
+      ...prev,
+      [activeId]: (prev[activeId] || []).filter((s) => s.id !== scenarioId),
+    }));
+    if (selectedScenarioId === scenarioId) {
+      setSelectedScenarioId(null);
+    }
+    if (target) {
+      pushHistory("Cenário", `Excluído: ${target.name}`);
+    }
+  }
 
   async function runCascadeAndSafety(targetProj, { force = false } = {}) {
     if (!targetProj) return;
@@ -230,20 +411,63 @@ export default function App() {
   }
 
   function handleNewProject() {
-    if (!project) return;
-    const label = window.prompt(
-      "Nome do novo projeto (clona a topologia atual):",
-      `Projeto ${projects.length + 1}`
-    );
-    if (!label || !label.trim()) return;
-    const clean = label.trim();
-    const cloned = JSON.parse(JSON.stringify(project));
-    cloned.id = slugProjectId(clean);
-    cloned.name = clean;
-    const entry = { uid: cloned.id, name: clean, data: cloned };
+    setNewProjectName(`Projeto ${projects.length + 1}`);
+    setNewProjectMode("empty");
+    setNewProjectModalOpen(true);
+  }
+
+  function handleCreateProject(event) {
+    event?.preventDefault();
+    const clean = newProjectName.trim();
+    if (!clean) return;
+    const data =
+      newProjectMode === "clone" && project
+        ? cloneProject(project, clean)
+        : createEmptyProject(clean);
+    const entry = { uid: data.project_id, name: clean, data };
     setProjects((prev) => [...prev, entry]);
     setActiveId(entry.uid);
-    pushHistory("Projeto", `Projeto criado: ${clean}`);
+    setActiveNav({ kind: "overview" });
+    setNewProjectModalOpen(false);
+    pushHistory(
+      "Projeto",
+      newProjectMode === "clone" && project
+        ? `Projeto duplicado: ${clean}`
+        : `Projeto em branco criado: ${clean}`
+    );
+  }
+
+  function handleRenameProject(uid) {
+    const target = projects.find((p) => p.uid === uid);
+    if (!target) return;
+    const label = window.prompt("Novo nome do projeto:", target.name);
+    if (!label || !label.trim() || label.trim() === target.name) return;
+    const clean = label.trim();
+    setProjects((prev) =>
+      prev.map((item) =>
+        item.uid === uid
+          ? { ...item, name: clean, data: { ...item.data, name: clean } }
+          : item
+      )
+    );
+    pushHistory("Projeto", `Projeto renomeado: ${clean}`);
+  }
+
+  function handleDeleteProject(uid) {
+    if (projects.length <= 1) return;
+    const target = projects.find((p) => p.uid === uid);
+    if (!target) return;
+    const ok = window.confirm(
+      `Excluir o projeto "${target.name}"? Esta ação remove apenas a cópia salva localmente.`
+    );
+    if (!ok) return;
+    const remaining = projects.filter((p) => p.uid !== uid);
+    setProjects(remaining);
+    if (activeId === uid && remaining.length > 0) {
+      setActiveId(remaining[0].uid);
+      setActiveNav({ kind: "overview" });
+    }
+    pushHistory("Projeto", `Projeto excluído: ${target.name}`);
   }
 
   function handleExportJson() {
@@ -333,6 +557,145 @@ export default function App() {
     target.length_m = val;
     pushHistory("Edição", `${inspected.id} alterado para ${val} m`);
     await runCascadeAndSafety(updated, { force: false });
+  }
+
+  function openAddBusModal() {
+    setEntityModalError("");
+    setEntityModal({ mode: "bus", isEdit: false });
+  }
+
+  function openEditBusModal(bus) {
+    setEntityModalError("");
+    setEntityModal({ mode: "bus", isEdit: true, initial: bus });
+  }
+
+  function openAddCircuitModal(defaultBusId) {
+    setEntityModalError("");
+    setEntityModal({ mode: "circuit", isEdit: false, defaultBusId });
+  }
+
+  function openEditCircuitModal(circuit) {
+    setEntityModalError("");
+    setEntityModal({ mode: "circuit", isEdit: true, initial: circuit });
+  }
+
+  async function handleSaveEntity(formData) {
+    if (!project || !entityModal) return;
+    setEntityModalError("");
+    const result =
+      entityModal.mode === "bus"
+        ? addOrUpdateBus(project, formData, entityModal.isEdit)
+        : addOrUpdateCircuit(project, formData, entityModal.isEdit);
+
+    if (result.error) {
+      setEntityModalError(result.error);
+      return;
+    }
+
+    const nextProj = result.project;
+
+    if (apiOk) {
+      setBusy(true);
+      try {
+        const valRes = await fetch("/api/validate", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify(nextProj),
+        });
+        const valData = await valRes.json();
+        if (!valData.valid) {
+          setEntityModalError(
+            (valData.errors || ["Projeto inválido."]).join(" · ")
+          );
+          setBusy(false);
+          return;
+        }
+      } catch (err) {
+        setEntityModalError(`Falha ao validar na API: ${err.message}`);
+        setBusy(false);
+        return;
+      }
+      setBusy(false);
+    }
+
+    setProjects((prev) =>
+      prev.map((item) =>
+        item.uid === activeId ? { ...item, data: nextProj } : item
+      )
+    );
+    const label =
+      entityModal.mode === "bus"
+        ? entityModal.isEdit
+          ? `Barramento atualizado: ${formData.name}`
+          : `Barramento criado: ${formData.name}`
+        : entityModal.isEdit
+        ? `Circuito atualizado: ${formData.name}`
+        : `Circuito criado: ${formData.name}`;
+    pushHistory("Edição", label);
+    setEntityModal(null);
+
+    if (apiOk) {
+      await runCascadeAndSafety(nextProj, { force: false });
+    }
+  }
+
+  async function handleDeleteBus(busId) {
+    if (!project) return;
+    const target = (project.buses || []).find((b) => b.id === busId);
+    if (!target) return;
+    const result = deleteBus(project, busId);
+    if (result.error) {
+      setError(result.error);
+      return;
+    }
+    const ok = window.confirm(
+      `Excluir o barramento "${target.name}" (${target.id})?`
+    );
+    if (!ok) return;
+
+    setProjects((prev) =>
+      prev.map((item) =>
+        item.uid === activeId ? { ...item, data: result.project } : item
+      )
+    );
+    if (inspected?.type === "bus" && inspected.id === busId) {
+      setInspected(null);
+      setActiveNav({ kind: "overview" });
+    }
+    setError("");
+    pushHistory("Edição", `Barramento excluído: ${target.name}`);
+    if (apiOk) {
+      await runCascadeAndSafety(result.project, { force: false });
+    }
+  }
+
+  async function handleDeleteCircuit(circuitId) {
+    if (!project) return;
+    const target = (project.circuits || []).find((c) => c.id === circuitId);
+    if (!target) return;
+    const ok = window.confirm(
+      `Excluir o circuito "${target.name}" (${target.id})?`
+    );
+    if (!ok) return;
+    const result = deleteCircuit(project, circuitId);
+    if (result.error) {
+      setError(result.error);
+      return;
+    }
+    setProjects((prev) =>
+      prev.map((item) =>
+        item.uid === activeId ? { ...item, data: result.project } : item
+      )
+    );
+    if (inspected?.type === "circuit" && inspected.id === circuitId) {
+      setInspected(null);
+      setActiveNav({ kind: "overview" });
+    }
+    setError("");
+    pushHistory("Edição", `Circuito excluído: ${target.name}`);
+    if (apiOk) {
+      await runCascadeAndSafety(result.project, { force: false });
+    }
   }
 
   function circuitColor(cid) {
@@ -518,6 +881,7 @@ export default function App() {
     activeNav.kind === "circuit";
   const btBusCount = (project?.buses || []).filter((b) => b.level === "BT").length;
   const mtBusCount = (project?.buses || []).filter((b) => b.level === "MT").length;
+  const unifilarLayout = useMemo(() => buildUnifilarLayout(project), [project]);
 
   return (
     <div className="app-frame">
@@ -535,9 +899,19 @@ export default function App() {
           onToggleCollapse={() => setNavCollapsed((v) => !v)}
           onSelectProject={handleSelectProject}
           onNewProject={handleNewProject}
+          onRenameProject={handleRenameProject}
+          onDeleteProject={handleDeleteProject}
+          lastSavedAt={lastSavedAt}
           onSelectNav={handleSelectNav}
           onExportJson={handleExportJson}
           onTriggerImport={() => fileInputRef.current?.click()}
+          onAddBus={openAddBusModal}
+          onEditBus={openEditBusModal}
+          onDeleteBus={handleDeleteBus}
+          onAddCircuit={openAddCircuitModal}
+          onEditCircuit={openEditCircuitModal}
+          onDeleteCircuit={handleDeleteCircuit}
+          scenarioCount={activeScenarios.length}
         />
 
         <input
@@ -691,6 +1065,25 @@ export default function App() {
             </section>
           )}
 
+          {/* Cenários e alternativas (M21a) */}
+          {activeNav.kind === "scenarios" && (
+            <ScenariosView
+              baseProject={project}
+              baseCalcMap={calcMap}
+              baseSafetyMap={safetyMap}
+              scenarios={activeScenarios}
+              selectedScenarioId={selectedScenarioId}
+              apiOk={apiOk}
+              onSelectScenario={setSelectedScenarioId}
+              onCreateScenario={handleCreateScenario}
+              onUpdateScenarioCircuit={handleUpdateScenarioCircuit}
+              onRecalculateScenario={handleRecalculateScenario}
+              onPromoteScenario={handlePromoteScenario}
+              onDeleteScenario={handleDeleteScenario}
+              onBack={() => setActiveNav({ kind: "overview" })}
+            />
+          )}
+
           {/* Ferramenta rápida da Fase 1 conectada à API real (M19c) */}
           {activeNav.kind === "tool" && selectedTool && (
             <StandaloneToolView
@@ -709,7 +1102,7 @@ export default function App() {
             <div className="stage-grid-overlay" />
 
             <svg
-              viewBox="210 24 440 352"
+              viewBox={unifilarLayout.viewBox}
               className="stage-svg"
               role="img"
               aria-label="Diagrama unifilar MT e BT com indicadores"
@@ -740,276 +1133,197 @@ export default function App() {
                 fill="rgba(16, 185, 129, 0.07)"
               />
 
-              {/* Stylized Unifilar Core */}
-              {/* BUS-MT-13K8 */}
-              <g
-                className="svg-node"
-                style={{ opacity: nodeOpacity("bus", "BUS-MT-13K8") }}
-                onClick={() => openInspectBus("BUS-MT-13K8")}
-              >
-                <rect
-                  x="335"
-                  y="60"
-                  width="190"
-                  height="10"
-                  rx="5"
-                  fill="#6ee7b7"
-                  filter="url(#glow)"
-                />
+              {/* Arestas de alimentação entre barramentos */}
+              {unifilarLayout.edges.map((edge) => {
+                const color = circuitColor(edge.circuitId);
+                const midY = (edge.y1 + edge.y2) / 2;
+                return (
+                  <g
+                    key={edge.id}
+                    className="svg-node"
+                    style={{ opacity: nodeOpacity("circuit", edge.circuitId) }}
+                    onClick={() => openInspectCircuit(edge.circuitId)}
+                  >
+                    {edge.isTrafo ? (
+                      <>
+                        <line
+                          x1={edge.x1}
+                          y1={edge.y1}
+                          x2={edge.x2}
+                          y2={midY - 22}
+                          stroke={color}
+                          strokeWidth="3.5"
+                        />
+                        <circle
+                          cx={edge.x1}
+                          cy={midY - 8}
+                          r="15"
+                          fill="#04251c"
+                          stroke={color}
+                          strokeWidth="2.8"
+                        />
+                        <circle
+                          cx={edge.x1}
+                          cy={midY + 8}
+                          r="15"
+                          fill="#04251c"
+                          stroke={color}
+                          strokeWidth="2.8"
+                        />
+                        <line
+                          x1={edge.x1}
+                          y1={midY + 22}
+                          x2={edge.x2}
+                          y2={edge.y2}
+                          stroke={color}
+                          strokeWidth="3.5"
+                        />
+                      </>
+                    ) : (
+                      <line
+                        x1={edge.x1}
+                        y1={edge.y1}
+                        x2={edge.x2}
+                        y2={edge.y2}
+                        stroke={color}
+                        strokeWidth="3.2"
+                      />
+                    )}
+                  </g>
+                );
+              })}
+
+              {/* Nós terminais de circuito / motor */}
+              {unifilarLayout.circuitNodes.map((node) => {
+                const color = circuitColor(node.id);
+                return (
+                  <g
+                    key={node.id}
+                    className="svg-node"
+                    style={{ opacity: nodeOpacity("circuit", node.id) }}
+                    onClick={() => openInspectCircuit(node.id)}
+                  >
+                    <line
+                      x1={node.cx}
+                      y1={node.lineY1}
+                      x2={node.cx}
+                      y2={node.lineY2}
+                      stroke={color}
+                      strokeWidth="3"
+                    />
+                    {node.isMotor ? (
+                      <>
+                        <circle
+                          cx={node.cx}
+                          cy={node.cy}
+                          r="24"
+                          fill="#04251c"
+                          stroke={color}
+                          strokeWidth="2.5"
+                        />
+                        <text
+                          x={node.cx}
+                          y={node.cy + 5}
+                          textAnchor="middle"
+                          fill="#ecfdf5"
+                          fontSize="14"
+                          fontWeight="800"
+                        >
+                          M
+                        </text>
+                        <text
+                          x={node.cx}
+                          y={node.cy + 40}
+                          textAnchor="middle"
+                          fill="#ecfdf5"
+                          fontSize="10.5"
+                          fontWeight="600"
+                        >
+                          {node.powerLabel || node.shortLabel}
+                        </text>
+                      </>
+                    ) : (
+                      <>
+                        <rect
+                          x={node.rectX}
+                          y={node.rectY}
+                          width={node.rectW}
+                          height={node.rectH}
+                          rx="11"
+                          fill="rgba(5, 46, 36, 0.9)"
+                          stroke={color}
+                          strokeWidth="2.2"
+                        />
+                        <text
+                          x={node.cx}
+                          y={node.cy - 2}
+                          textAnchor="middle"
+                          fill="#ecfdf5"
+                          fontSize="11"
+                          fontWeight="700"
+                        >
+                          {node.shortLabel}
+                        </text>
+                        {node.powerLabel && (
+                          <text
+                            x={node.cx}
+                            y={node.cy + 13}
+                            textAnchor="middle"
+                            fill="rgba(209,250,229,0.72)"
+                            fontSize="10"
+                          >
+                            {node.powerLabel}
+                          </text>
+                        )}
+                      </>
+                    )}
+                  </g>
+                );
+              })}
+
+              {/* Barramentos dinâmicos */}
+              {unifilarLayout.busNodes.map((bus) => (
+                <g
+                  key={bus.id}
+                  className="svg-node"
+                  style={{ opacity: nodeOpacity("bus", bus.id) }}
+                  onClick={() => openInspectBus(bus.id)}
+                >
+                  <rect
+                    x={bus.x}
+                    y={bus.y}
+                    width={bus.width}
+                    height={bus.height}
+                    rx="5"
+                    fill={bus.fill}
+                    filter="url(#glow)"
+                  />
+                  <text
+                    x={bus.cx}
+                    y={bus.y - 11}
+                    textAnchor="middle"
+                    fill="#ecfdf5"
+                    fontSize={bus.depth === 0 ? "12" : "10.5"}
+                    fontWeight={bus.depth === 0 ? "700" : "600"}
+                  >
+                    {bus.label}
+                  </text>
+                </g>
+              ))}
+
+              {/* Estado vazio para projeto em branco */}
+              {unifilarLayout.isEmpty && (
                 <text
                   x="430"
-                  y="48"
+                  y="214"
                   textAnchor="middle"
-                  fill="#ecfdf5"
-                  fontSize="12"
-                  fontWeight="700"
-                >
-                  SE 13,8 kV · BUS-MT-13K8
-                </text>
-              </g>
-
-              {/* CT-MT-QGBT + Trafo */}
-              <g
-                className="svg-node"
-                style={{ opacity: nodeOpacity("circuit", "CT-MT-QGBT") }}
-                onClick={() => openInspectCircuit("CT-MT-QGBT")}
-              >
-                <line
-                  x1="430"
-                  y1="70"
-                  x2="430"
-                  y2="108"
-                  stroke={circuitColor("CT-MT-QGBT")}
-                  strokeWidth="3.5"
-                />
-                <circle
-                  cx="430"
-                  cy="121"
-                  r="15"
-                  fill="#04251c"
-                  stroke={circuitColor("CT-MT-QGBT")}
-                  strokeWidth="2.8"
-                />
-                <circle
-                  cx="430"
-                  cy="137"
-                  r="15"
-                  fill="#04251c"
-                  stroke={circuitColor("CT-MT-QGBT")}
-                  strokeWidth="2.8"
-                />
-                <line
-                  x1="430"
-                  y1="152"
-                  x2="430"
-                  y2="177"
-                  stroke={circuitColor("CT-MT-QGBT")}
-                  strokeWidth="3.5"
-                />
-              </g>
-
-              {/* BUS-QGBT-380 */}
-              <g
-                className="svg-node"
-                style={{ opacity: nodeOpacity("bus", "BUS-QGBT-380") }}
-                onClick={() => openInspectBus("BUS-QGBT-380")}
-              >
-                <rect
-                  x="278"
-                  y="177"
-                  width="304"
-                  height="10"
-                  rx="5"
-                  fill="#34d399"
-                  filter="url(#glow)"
-                />
-                <text
-                  x="430"
-                  y="169"
-                  textAnchor="end"
-                  dx="-16"
-                  fill="rgba(209,250,229,0.85)"
-                  fontSize="10.5"
-                  fontWeight="600"
-                >
-                  QGBT 380 V
-                </text>
-              </g>
-
-              {/* CT-QGBT-ILUM */}
-              <g
-                className="svg-node"
-                style={{ opacity: nodeOpacity("circuit", "CT-QGBT-ILUM") }}
-                onClick={() => openInspectCircuit("CT-QGBT-ILUM")}
-              >
-                <line
-                  x1="316"
-                  y1="187"
-                  x2="316"
-                  y2="246"
-                  stroke={circuitColor("CT-QGBT-ILUM")}
-                  strokeWidth="3"
-                />
-                <rect
-                  x="266"
-                  y="246"
-                  width="100"
-                  height="46"
-                  rx="11"
-                  fill="rgba(5, 46, 36, 0.9)"
-                  stroke={circuitColor("CT-QGBT-ILUM")}
-                  strokeWidth="2.2"
-                />
-                <text
-                  x="316"
-                  y="267"
-                  textAnchor="middle"
-                  fill="#ecfdf5"
+                  fill="rgba(209, 250, 229, 0.78)"
                   fontSize="11.5"
-                  fontWeight="700"
+                  fontWeight="500"
                 >
-                  Iluminação
+                  Barramento pronto — clique em + Circuito para começar ou importe um .engcalc.json.
                 </text>
-                <text
-                  x="316"
-                  y="282"
-                  textAnchor="middle"
-                  fill="rgba(209,250,229,0.72)"
-                  fontSize="10"
-                >
-                  18 kW
-                </text>
-              </g>
-
-              {/* CT-QGBT-CCM */}
-              <g
-                className="svg-node"
-                style={{ opacity: nodeOpacity("circuit", "CT-QGBT-CCM") }}
-                onClick={() => openInspectCircuit("CT-QGBT-CCM")}
-              >
-                <line
-                  x1="505"
-                  y1="187"
-                  x2="505"
-                  y2="244"
-                  stroke={circuitColor("CT-QGBT-CCM")}
-                  strokeWidth="3.2"
-                />
-              </g>
-
-              {/* BUS-CCM-01 */}
-              <g
-                className="svg-node"
-                style={{ opacity: nodeOpacity("bus", "BUS-CCM-01") }}
-                onClick={() => openInspectBus("BUS-CCM-01")}
-              >
-                <rect
-                  x="412"
-                  y="244"
-                  width="186"
-                  height="9"
-                  rx="4.5"
-                  fill="#6ee7b7"
-                />
-                <text
-                  x="516"
-                  y="236"
-                  textAnchor="start"
-                  fill="rgba(209,250,229,0.88)"
-                  fontSize="10.5"
-                  fontWeight="600"
-                >
-                  CCM-01 · 380 V
-                </text>
-              </g>
-
-              {/* CT-CCM-M75 */}
-              <g
-                className="svg-node"
-                style={{ opacity: nodeOpacity("circuit", "CT-CCM-M75") }}
-                onClick={() => openInspectCircuit("CT-CCM-M75")}
-              >
-                <line
-                  x1="452"
-                  y1="253"
-                  x2="452"
-                  y2="294"
-                  stroke={circuitColor("CT-CCM-M75")}
-                  strokeWidth="3"
-                />
-                <circle
-                  cx="452"
-                  cy="318"
-                  r="24"
-                  fill="#04251c"
-                  stroke={circuitColor("CT-CCM-M75")}
-                  strokeWidth="2.5"
-                />
-                <text
-                  x="452"
-                  y="323"
-                  textAnchor="middle"
-                  fill="#ecfdf5"
-                  fontSize="14"
-                  fontWeight="800"
-                >
-                  M
-                </text>
-                <text
-                  x="452"
-                  y="358"
-                  textAnchor="middle"
-                  fill="#ecfdf5"
-                  fontSize="10.5"
-                  fontWeight="600"
-                >
-                  75 kW
-                </text>
-              </g>
-
-              {/* CT-CCM-M15 */}
-              <g
-                className="svg-node"
-                style={{ opacity: nodeOpacity("circuit", "CT-CCM-M15") }}
-                onClick={() => openInspectCircuit("CT-CCM-M15")}
-              >
-                <line
-                  x1="556"
-                  y1="253"
-                  x2="556"
-                  y2="294"
-                  stroke={circuitColor("CT-CCM-M15")}
-                  strokeWidth="3"
-                />
-                <circle
-                  cx="556"
-                  cy="318"
-                  r="24"
-                  fill="#04251c"
-                  stroke={circuitColor("CT-CCM-M15")}
-                  strokeWidth="2.5"
-                />
-                <text
-                  x="556"
-                  y="323"
-                  textAnchor="middle"
-                  fill="#ecfdf5"
-                  fontSize="14"
-                  fontWeight="800"
-                >
-                  M
-                </text>
-                <text
-                  x="556"
-                  y="358"
-                  textAnchor="middle"
-                  fill="#ecfdf5"
-                  fontSize="10.5"
-                  fontWeight="600"
-                >
-                  15 kW
-                </text>
-              </g>
+              )}
             </svg>
 
             {/* Lens Bar (Desktop & Mobile) */}
@@ -1072,6 +1386,8 @@ export default function App() {
               busy={busy}
               apiOk={apiOk}
               onClose={() => setInspected(null)}
+              onEditCircuit={openEditCircuitModal}
+              onDeleteCircuit={handleDeleteCircuit}
             />
           )}
 
@@ -1085,12 +1401,35 @@ export default function App() {
                     {selBus.id}
                   </span>
                 </h3>
-                <button
-                  className="row-btn"
-                  onClick={() => setInspected(null)}
-                >
-                  Fechar
-                </button>
+                <div className="cw-header-actions">
+                  <button
+                    type="button"
+                    className="row-btn"
+                    onClick={() => openAddCircuitModal(selBus.id)}
+                  >
+                    + Circuito aqui
+                  </button>
+                  <button
+                    type="button"
+                    className="row-btn"
+                    onClick={() => openEditBusModal(selBus)}
+                  >
+                    Editar barramento
+                  </button>
+                  <button
+                    type="button"
+                    className="row-btn danger"
+                    onClick={() => handleDeleteBus(selBus.id)}
+                  >
+                    Excluir
+                  </button>
+                  <button
+                    className="row-btn"
+                    onClick={() => setInspected(null)}
+                  >
+                    Fechar
+                  </button>
+                </div>
               </div>
 
               {selBusLoad && (
@@ -1212,6 +1551,96 @@ export default function App() {
           />
         </main>
       </div>
+
+      {newProjectModalOpen && (
+        <div
+          className="modal-backdrop"
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="new-project-modal-title"
+          onClick={() => setNewProjectModalOpen(false)}
+        >
+          <form
+            className="modal-card"
+            onClick={(e) => e.stopPropagation()}
+            onSubmit={handleCreateProject}
+          >
+            <h3 id="new-project-modal-title" className="modal-title">
+              Novo projeto
+            </h3>
+
+            <label className="modal-field">
+              <span className="modal-label">Nome do projeto</span>
+              <input
+                type="text"
+                className="modal-input"
+                value={newProjectName}
+                onChange={(e) => setNewProjectName(e.target.value)}
+                placeholder="Ex.: Galpão B — 380 V"
+                autoFocus
+                required
+              />
+            </label>
+
+            <div className="modal-options">
+              <button
+                type="button"
+                className={`modal-option-btn ${
+                  newProjectMode === "empty" ? "active" : ""
+                }`}
+                onClick={() => setNewProjectMode("empty")}
+              >
+                <span className="modal-option-title">Projeto em branco</span>
+                <span className="modal-option-desc">
+                  1 barramento QGBT 380 V e zero circuitos demo.
+                </span>
+              </button>
+              <button
+                type="button"
+                className={`modal-option-btn ${
+                  newProjectMode === "clone" ? "active" : ""
+                }`}
+                onClick={() => setNewProjectMode("clone")}
+                disabled={!project}
+              >
+                <span className="modal-option-title">Duplicar projeto atual</span>
+                <span className="modal-option-desc">
+                  Clona barramentos, cabos e circuitos de{" "}
+                  {project?.name || "atual"}.
+                </span>
+              </button>
+            </div>
+
+            <div className="modal-actions">
+              <button
+                type="button"
+                className="btn-ghost"
+                onClick={() => setNewProjectModalOpen(false)}
+              >
+                Cancelar
+              </button>
+              <button
+                type="submit"
+                className="btn-lime"
+                disabled={!newProjectName.trim()}
+              >
+                Criar projeto
+              </button>
+            </div>
+          </form>
+        </div>
+      )}
+      <EntityEditorModal
+        modal={entityModal}
+        project={project}
+        busy={busy}
+        error={entityModalError}
+        onCancel={() => {
+          setEntityModal(null);
+          setEntityModalError("");
+        }}
+        onSave={handleSaveEntity}
+      />
     </div>
   );
 }

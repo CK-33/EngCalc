@@ -97,9 +97,19 @@ export default function ProjectExplorer({
   onToggleCollapse,
   onSelectProject,
   onNewProject,
+  onRenameProject,
+  onDeleteProject,
+  lastSavedAt,
   onSelectNav,
   onExportJson,
   onTriggerImport,
+  onAddBus,
+  onEditBus,
+  onDeleteBus,
+  onAddCircuit,
+  onEditCircuit,
+  onDeleteCircuit,
+  scenarioCount = 0,
 }) {
   const [openGroups, setOpenGroups] = useState({
     bt: true,
@@ -152,6 +162,35 @@ export default function ProjectExplorer({
             <span className="explorer-bus-tag">{bus.level}</span>
             <span className="explorer-node-label">{bus.name}</span>
           </button>
+          <div className="tree-row-actions">
+            <button
+              type="button"
+              className="project-icon-btn"
+              onClick={() => onAddCircuit?.(bus.id)}
+              title={`Novo circuito em ${bus.name}`}
+              aria-label={`Novo circuito em ${bus.name}`}
+            >
+              +
+            </button>
+            <button
+              type="button"
+              className="project-icon-btn"
+              onClick={() => onEditBus?.(bus)}
+              title={`Editar ${bus.name}`}
+              aria-label={`Editar ${bus.name}`}
+            >
+              ✎
+            </button>
+            <button
+              type="button"
+              className="project-icon-btn danger"
+              onClick={() => onDeleteBus?.(bus.id)}
+              title={`Excluir ${bus.name}`}
+              aria-label={`Excluir ${bus.name}`}
+            >
+              ×
+            </button>
+          </div>
         </div>
 
         {expanded && children.length > 0 && (
@@ -160,23 +199,47 @@ export default function ProjectExplorer({
               const cActive =
                 activeNav?.kind === "circuit" && activeNav?.id === c.id;
               return (
-                <button
+                <div
                   key={c.id}
-                  type="button"
-                  className={`explorer-node explorer-leaf ${
-                    cActive ? "active" : ""
-                  }`}
-                  onClick={() => onSelectNav({ kind: "circuit", id: c.id })}
-                  title={c.id}
+                  className={`explorer-leaf-row ${cActive ? "active" : ""}`}
                 >
-                  <span
-                    className="status-dot"
-                    style={{
-                      background: circuitDotColor(c.id, calcMap, safetyMap),
-                    }}
-                  />
-                  <span className="explorer-node-label">{c.name}</span>
-                </button>
+                  <button
+                    type="button"
+                    className={`explorer-node explorer-leaf ${
+                      cActive ? "active" : ""
+                    }`}
+                    onClick={() => onSelectNav({ kind: "circuit", id: c.id })}
+                    title={c.id}
+                  >
+                    <span
+                      className="status-dot"
+                      style={{
+                        background: circuitDotColor(c.id, calcMap, safetyMap),
+                      }}
+                    />
+                    <span className="explorer-node-label">{c.name}</span>
+                  </button>
+                  <div className="tree-row-actions">
+                    <button
+                      type="button"
+                      className="project-icon-btn"
+                      onClick={() => onEditCircuit?.(c)}
+                      title={`Editar ${c.name}`}
+                      aria-label={`Editar ${c.name}`}
+                    >
+                      ✎
+                    </button>
+                    <button
+                      type="button"
+                      className="project-icon-btn danger"
+                      onClick={() => onDeleteCircuit?.(c.id)}
+                      title={`Excluir ${c.name}`}
+                      aria-label={`Excluir ${c.name}`}
+                    >
+                      ×
+                    </button>
+                  </div>
+                </div>
               );
             })}
           </div>
@@ -224,24 +287,54 @@ export default function ProjectExplorer({
             </div>
 
             <nav className="project-list" aria-label="Projetos">
-              {projects.map((item) => (
-                <button
-                  key={item.uid}
-                  type="button"
-                  className={`project-item ${
-                    item.uid === activeId ? "active" : ""
-                  }`}
-                  onClick={() => onSelectProject(item.uid)}
-                >
-                  <span className="project-orb" />
-                  <span className="project-name">{item.name}</span>
-                </button>
-              ))}
+              {projects.map((item) => {
+                const isActive = item.uid === activeId;
+                return (
+                  <div
+                    key={item.uid}
+                    className={`project-item-row ${isActive ? "active" : ""}`}
+                  >
+                    <button
+                      type="button"
+                      className={`project-item ${isActive ? "active" : ""}`}
+                      onClick={() => onSelectProject(item.uid)}
+                      title={item.name}
+                    >
+                      <span className="project-orb" />
+                      <span className="project-name">{item.name}</span>
+                    </button>
+                    <div className="project-row-actions">
+                      <button
+                        type="button"
+                        className="project-icon-btn"
+                        onClick={() => onRenameProject(item.uid)}
+                        title="Renomear projeto"
+                        aria-label={`Renomear ${item.name}`}
+                      >
+                        ✎
+                      </button>
+                      <button
+                        type="button"
+                        className="project-icon-btn danger"
+                        onClick={() => onDeleteProject(item.uid)}
+                        disabled={projects.length <= 1}
+                        title={
+                          projects.length <= 1
+                            ? "Mantenha ao menos 1 projeto"
+                            : "Excluir projeto"
+                        }
+                        aria-label={`Excluir ${item.name}`}
+                      >
+                        ×
+                      </button>
+                    </div>
+                  </div>
+                );
+              })}
               <button
                 type="button"
                 className="new-project-btn"
                 onClick={onNewProject}
-                disabled={!project}
               >
                 + Novo projeto
               </button>
@@ -268,17 +361,40 @@ export default function ProjectExplorer({
                 <span className="explorer-node-label">Dados da instalação</span>
               </button>
 
+              <button
+                type="button"
+                className={`explorer-node explorer-root-link ${
+                  activeNav?.kind === "scenarios" ? "active" : ""
+                }`}
+                onClick={() => onSelectNav({ kind: "scenarios" })}
+              >
+                <span className="explorer-node-label">Cenários</span>
+                {scenarioCount > 0 && (
+                  <span className="explorer-group-count">{scenarioCount}</span>
+                )}
+              </button>
+
               {/* BT */}
               <div className="explorer-group">
-                <button
-                  type="button"
-                  className="explorer-group-btn"
-                  onClick={() => toggleGroup("bt")}
-                >
-                  <Chevron open={openGroups.bt} />
-                  <span>BT — Baixa tensão</span>
-                  <span className="explorer-group-count">{btBuses.length}</span>
-                </button>
+                <div className="explorer-group-header-row">
+                  <button
+                    type="button"
+                    className="explorer-group-btn"
+                    onClick={() => toggleGroup("bt")}
+                  >
+                    <Chevron open={openGroups.bt} />
+                    <span>BT — Baixa tensão</span>
+                    <span className="explorer-group-count">{btBuses.length}</span>
+                  </button>
+                  <button
+                    type="button"
+                    className="explorer-add-bus-btn"
+                    onClick={() => onAddBus?.()}
+                    title="Adicionar novo barramento"
+                  >
+                    + Barramento
+                  </button>
+                </div>
                 {openGroups.bt && (
                   <div className="explorer-children">
                     {btBuses.length === 0 ? (
@@ -374,6 +490,15 @@ export default function ProjectExplorer({
           </div>
 
           <div className="sidebar-footer">
+            <div
+              className="sidebar-save-status"
+              title="Use Baixar cópia para salvar em arquivo"
+            >
+              <span className="save-status-dot" />
+              <span>
+                Salvo localmente{lastSavedAt ? ` · ${lastSavedAt}` : ""}
+              </span>
+            </div>
             <button
               type="button"
               className="footer-link"
