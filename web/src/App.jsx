@@ -21,6 +21,12 @@ import {
   slugProjectId,
 } from "./utils/projectTemplates.js";
 import { buildUnifilarLayout } from "./utils/unifilarLayout.js";
+import {
+  normalizeStatus,
+  statusPillInfo,
+  STATUS_COLOR,
+} from "./utils/status.js";
+import { fetchWithTimeout } from "./utils/http.js";
 
 const STORAGE_KEY = "engcalc_projects_v17b";
 const SCENARIOS_STORAGE_KEY = "engcalc_scenarios_v21a";
@@ -38,13 +44,6 @@ function loadSavedScenarios() {
   }
 }
 
-const STATUS_COLOR = {
-  atende: "#d7f85a",
-  atende_sob_premissas: "#fbbf24",
-  nao_verificado: "#fbbf24",
-  nao_atende: "#f87171",
-};
-
 const CATEGORIES = [
   { id: "barramentos", label: "Barramentos" },
   { id: "ampacidade", label: "Ampacidade" },
@@ -57,16 +56,6 @@ const CATEGORIES = [
 function fmt(val, dec = 2) {
   if (typeof val !== "number" || Number.isNaN(val)) return "—";
   return val.toFixed(dec).replace(".", ",");
-}
-
-function statusPillInfo(status) {
-  if (status === "atende") return { cls: "ok", text: "Atende" };
-  if (status === "atende_sob_premissas")
-    return { cls: "warn", text: "Premissas" };
-  if (status === "nao_verificado")
-    return { cls: "warn", text: "Não verif." };
-  if (status === "nao_atende") return { cls: "fail", text: "Revisar" };
-  return { cls: "idle", text: "Pendente" };
 }
 
 function loadSavedProjects() {
@@ -114,6 +103,7 @@ export default function App() {
     loadSavedScenarios()
   );
   const [selectedScenarioId, setSelectedScenarioId] = useState(null);
+  const [scenarioEditNotice, setScenarioEditNotice] = useState(null);
 
   function pushHistory(type, message) {
     const entry = {
@@ -200,11 +190,12 @@ export default function App() {
       });
       return { ...prev, [activeId]: nextList };
     });
+    setScenarioEditNotice("Alterado — clique em Recalcular cenário");
   }
 
   async function handleRecalculateScenario(scenario) {
     if (!activeId || !scenario?.projectData) return;
-    const calcRes = await fetch("/api/recalculate", {
+    const calcRes = await fetchWithTimeout("/api/recalculate", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ project: scenario.projectData, force: true }),
@@ -214,7 +205,7 @@ export default function App() {
       throw new Error(calcData.detail || "Falha no recálculo do cenário");
     }
 
-    const safRes = await fetch("/api/safety", {
+    const safRes = await fetchWithTimeout("/api/safety", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ project: calcData.project }),
@@ -234,6 +225,7 @@ export default function App() {
     });
 
     const overallStatus = deriveOverallStatus(nextSaf, nextCalc);
+    setScenarioEditNotice(null);
     const lastRunAt = new Date().toLocaleTimeString("pt-BR", {
       hour: "2-digit",
       minute: "2-digit",
@@ -298,7 +290,7 @@ export default function App() {
     setBusy(true);
     setError("");
     try {
-      const calcRes = await fetch("/api/recalculate", {
+      const calcRes = await fetchWithTimeout("/api/recalculate", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ project: targetProj, force }),
@@ -308,7 +300,7 @@ export default function App() {
         throw new Error(calcData.detail || "Falha no recálculo (M15)");
       }
 
-      const safRes = await fetch("/api/safety", {
+      const safRes = await fetchWithTimeout("/api/safety", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ project: calcData.project }),
@@ -362,7 +354,7 @@ export default function App() {
     async function boot() {
       const saved = loadSavedProjects();
       try {
-        const h = await fetch("/health");
+        const h = await fetchWithTimeout("/health");
         if (!h.ok) throw new Error("API offline");
         setApiOk(true);
 
@@ -372,7 +364,8 @@ export default function App() {
           return;
         }
 
-        const d = await fetch("/api/demo");
+        const d = await fetchWithTimeout("/api/demo");
+        if (!d.ok) throw new Error("Falha ao carregar projeto demo");
         const demo = await d.json();
         const entry = {
           uid: "demo-industrial",
@@ -492,7 +485,7 @@ export default function App() {
       const text = await file.text();
       const parsed = JSON.parse(text);
       if (apiOk) {
-        const valRes = await fetch("/api/validate", {
+        const valRes = await fetchWithTimeout("/api/validate", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify(parsed),
@@ -597,7 +590,7 @@ export default function App() {
     if (apiOk) {
       setBusy(true);
       try {
-        const valRes = await fetch("/api/validate", {
+        const valRes = await fetchWithTimeout("/api/validate", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify(nextProj),
@@ -1081,6 +1074,8 @@ export default function App() {
               onPromoteScenario={handlePromoteScenario}
               onDeleteScenario={handleDeleteScenario}
               onBack={() => setActiveNav({ kind: "overview" })}
+              scenarioEditNotice={scenarioEditNotice}
+              onDismissScenarioEditNotice={() => setScenarioEditNotice(null)}
             />
           )}
 

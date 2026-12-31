@@ -1,4 +1,5 @@
 import React, { useEffect, useState } from "react";
+import { statusPillInfo } from "../utils/status.js";
 
 const BT_MODULES = [
   { id: "1.1", label: "1.1 Condutor" },
@@ -41,18 +42,6 @@ function fmt(val, dec = 2) {
   return val.toFixed(dec).replace(".", ",");
 }
 
-function resolveStatusPill(status) {
-  if (status === "atende") return { cls: "ok", text: "Atende" };
-  if (status === "atende_sob_premissas")
-    return { cls: "warn", text: "Atende sob premissas" };
-  if (status === "nao_atende") return { cls: "fail", text: "Não atende" };
-  if (status === "nao_verificado")
-    return { cls: "neutral", text: "Não verificado" };
-  if (status === "indeterminado" || status === "indeterminado_tolerancia")
-    return { cls: "indeterminate", text: "Indeterminado" };
-  return { cls: "idle", text: "Pendente" };
-}
-
 export default function CircuitWorkspace({
   circuit,
   parentBus,
@@ -64,6 +53,8 @@ export default function CircuitWorkspace({
   busy,
   apiOk,
   onClose,
+  onEditCircuit,
+  onDeleteCircuit,
 }) {
   const level = parentBus?.level || circuit?.level || "BT";
   const modules = level === "MT" ? MT_MODULES : BT_MODULES;
@@ -335,9 +326,25 @@ export default function CircuitWorkspace({
             {parentBus ? ` · Origem: ${parentBus.name}` : ""}
           </div>
         </div>
-        <button type="button" className="row-btn" onClick={onClose}>
-          Fechar
-        </button>
+        <div className="cw-header-actions">
+          <button
+            type="button"
+            className="row-btn"
+            onClick={() => onEditCircuit?.(circuit)}
+          >
+            Editar circuito
+          </button>
+          <button
+            type="button"
+            className="row-btn danger"
+            onClick={() => onDeleteCircuit?.(circuit.id)}
+          >
+            Excluir
+          </button>
+          <button type="button" className="row-btn" onClick={onClose}>
+            Fechar
+          </button>
+        </div>
       </header>
 
       {isLengthDirty && (

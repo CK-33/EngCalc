@@ -1,11 +1,5 @@
 import React, { useState } from "react";
-
-const STATUS_DOT_COLOR = {
-  atende: "#84cc16",
-  atende_sob_premissas: "#f59e0b",
-  nao_verificado: "#f59e0b",
-  nao_atende: "#ef4444",
-};
+import { STATUS_DOT_COLOR, statusPillInfo } from "../utils/status.js";
 
 export const PHASE1_TOOLS = [
   {

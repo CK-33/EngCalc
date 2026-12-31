@@ -1,20 +1,9 @@
 import React from "react";
+import { statusPillInfo } from "../utils/status.js";
 
 function fmt(val, dec = 2) {
   if (typeof val !== "number" || Number.isNaN(val)) return "—";
   return val.toFixed(dec).replace(".", ",");
-}
-
-function resolveStatusPill(status) {
-  if (status === "atende") return { cls: "ok", text: "Atende" };
-  if (status === "atende_sob_premissas")
-    return { cls: "warn", text: "Premissas" };
-  if (status === "nao_atende") return { cls: "fail", text: "Não atende" };
-  if (status === "nao_verificado")
-    return { cls: "neutral", text: "Não verif." };
-  if (status === "indeterminado" || status === "indeterminado_tolerancia")
-    return { cls: "indeterminate", text: "Indeterminado" };
-  return { cls: "idle", text: "Pendente" };
 }
 
 export default function BottomDock({

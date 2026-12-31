@@ -1,3 +1,5 @@
+import { normalizeStatus } from "./status.js";
+
 function deepClone(obj) {
   if (obj === null || obj === undefined) return null;
   if (typeof structuredClone === "function") {
@@ -231,9 +233,11 @@ export function computeResultDiff(
 export function deriveOverallStatus(safetyMap = {}, calcMap = {}) {
   const keys = new Set([...Object.keys(safetyMap || {}), ...Object.keys(calcMap || {})]);
   if (keys.size === 0) return "nao_verificado";
-  const statuses = [...keys].map((k) => safetyMap?.[k]?.status || calcMap?.[k]?.status || "nao_verificado");
+  const statuses = [...keys]
+    .map((k) => safetyMap?.[k]?.status || calcMap?.[k]?.status || "nao_verificado")
+    .map((s) => normalizeStatus(s));
   if (statuses.includes("nao_atende")) return "nao_atende";
-  if (statuses.includes("indeterminado") || statuses.includes("indeterminado_tolerancia")) {
+  if (statuses.includes("indeterminado")) {
     return "indeterminado";
   }
   if (statuses.includes("nao_verificado")) return "nao_verificado";

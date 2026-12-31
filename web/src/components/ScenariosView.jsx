@@ -1,5 +1,6 @@
 import React, { useEffect, useMemo, useState } from "react";
 import { computeInputDiff, computeResultDiff } from "../utils/scenarioDiff.js";
+import { statusPillInfo } from "../utils/status.js";
 
 function fmt(val, dec = 2) {
   if (typeof val !== "number" || Number.isNaN(val)) return "—";
@@ -10,16 +11,6 @@ function fmtSigned(val, dec = 4) {
   if (typeof val !== "number" || Number.isNaN(val)) return "—";
   const sign = val > 0 ? "+" : "";
   return `${sign}${val.toFixed(dec).replace(".", ",")}`;
-}
-
-function statusPillInfo(status) {
-  if (status === "atende") return { cls: "ok", text: "Atende" };
-  if (status === "atende_sob_premissas")
-    return { cls: "warn", text: "Premissas" };
-  if (status === "nao_atende") return { cls: "fail", text: "Não atende" };
-  if (status === "indeterminado" || status === "indeterminado_tolerancia")
-    return { cls: "info", text: "Indeterminado" };
-  return { cls: "warn", text: "Não verificado" };
 }
 
 export default function ScenariosView({
@@ -36,6 +27,8 @@ export default function ScenariosView({
   onPromoteScenario,
   onDeleteScenario,
   onBack,
+  scenarioEditNotice,
+  onDismissScenarioEditNotice,
 }) {
   const [createOpen, setCreateOpen] = useState(false);
   const [newName, setNewName] = useState("");
@@ -139,6 +132,7 @@ export default function ScenariosView({
 
   async function handleRecalc() {
     if (!selected) return;
+    onDismissScenarioEditNotice();
     setScenBusy(true);
     setScenError("");
     try {
@@ -233,6 +227,9 @@ export default function ScenariosView({
       )}
 
       {scenError && <div className="banner-error">{scenError}</div>}
+      {scenarioEditNotice && (
+        <div className="banner-info">{scenarioEditNotice}</div>
+      )}
 
       {scenarios.length === 0 ? (
         <div className="scenarios-empty">

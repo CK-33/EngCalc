@@ -1,4 +1,6 @@
 import React, { useEffect, useState } from "react";
+import { statusPillInfo } from "../utils/status.js";
+import { fetchWithTimeout } from "../utils/http.js";
 
 const TOOL_CONFIG = {
   "bt-1.1": {
@@ -193,18 +195,6 @@ function labelForKey(key) {
   return text.charAt(0).toUpperCase() + text.slice(1);
 }
 
-function resolveStatusPill(status) {
-  if (status === "atende") return { cls: "ok", text: "Atende" };
-  if (status === "atende_sob_premissas")
-    return { cls: "warn", text: "Atende sob premissas" };
-  if (status === "nao_atende") return { cls: "fail", text: "Não atende" };
-  if (status === "nao_verificado")
-    return { cls: "neutral", text: "Não verificado" };
-  if (status === "indeterminado" || status === "indeterminado_tolerancia")
-    return { cls: "indeterminate", text: "Indeterminado" };
-  return { cls: "idle", text: "Pendente" };
-}
-
 function fmtNum(val, dec = 3) {
   if (typeof val !== "number" || Number.isNaN(val)) return "—";
   return val
@@ -294,7 +284,7 @@ export default function StandaloneToolView({
     }
     setRunning(true);
     try {
-      const res = await fetch(cfg.endpoint, {
+      const res = await fetchWithTimeout(cfg.endpoint, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify(bodyToSend),
