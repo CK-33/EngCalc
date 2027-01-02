@@ -96,6 +96,7 @@ export default function ProjectExplorer({
   lastSavedAt,
   onSelectNav,
   onExportJson,
+  onDownloadReport,
   onTriggerImport,
   onAddBus,
   onEditBus,
@@ -106,9 +107,8 @@ export default function ProjectExplorer({
   scenarioCount = 0,
 }) {
   const [openGroups, setOpenGroups] = useState({
-    bt: true,
-    mt: true,
-    quick: true,
+    bt: false,
+    mt: false,
   });
   const [openBuses, setOpenBuses] = useState({});
 
@@ -117,7 +117,7 @@ export default function ProjectExplorer({
   }
 
   function isBusOpen(bid) {
-    return openBuses[bid] !== false;
+    return Boolean(openBuses[bid]);
   }
 
   function toggleBus(bid) {
@@ -128,9 +128,6 @@ export default function ProjectExplorer({
   const circuits = project?.circuits || [];
   const btBuses = buses.filter((b) => b.level === "BT");
   const mtBuses = buses.filter((b) => b.level === "MT");
-  const btTools = PHASE1_TOOLS.filter((t) => t.group === "BT (NBR 5410)");
-  const mtTools = PHASE1_TOOLS.filter((t) => t.group === "MT (NBR 14039)");
-
   function renderBusBranch(bus) {
     const children = circuits.filter((c) => c.from_bus_id === bus.id);
     const expanded = isBusOpen(bus.id);
@@ -422,64 +419,6 @@ export default function ProjectExplorer({
                 )}
               </div>
 
-              {/* Acesso rápido (Fase 1) */}
-              <div className="explorer-group">
-                <button
-                  type="button"
-                  className="explorer-group-btn"
-                  onClick={() => toggleGroup("quick")}
-                >
-                  <Chevron open={openGroups.quick} />
-                  <span>Acesso rápido (Fase 1)</span>
-                </button>
-                {openGroups.quick && (
-                  <div className="explorer-children">
-                    <div className="explorer-sublabel">BT (NBR 5410)</div>
-                    {btTools.map((tool) => {
-                      const tActive =
-                        activeNav?.kind === "tool" && activeNav?.id === tool.id;
-                      return (
-                        <button
-                          key={tool.id}
-                          type="button"
-                          className={`explorer-node explorer-leaf ${
-                            tActive ? "active" : ""
-                          }`}
-                          onClick={() =>
-                            onSelectNav({ kind: "tool", id: tool.id })
-                          }
-                        >
-                          <span className="explorer-node-label">
-                            {tool.label}
-                          </span>
-                        </button>
-                      );
-                    })}
-
-                    <div className="explorer-sublabel">MT (NBR 14039)</div>
-                    {mtTools.map((tool) => {
-                      const tActive =
-                        activeNav?.kind === "tool" && activeNav?.id === tool.id;
-                      return (
-                        <button
-                          key={tool.id}
-                          type="button"
-                          className={`explorer-node explorer-leaf ${
-                            tActive ? "active" : ""
-                          }`}
-                          onClick={() =>
-                            onSelectNav({ kind: "tool", id: tool.id })
-                          }
-                        >
-                          <span className="explorer-node-label">
-                            {tool.label}
-                          </span>
-                        </button>
-                      );
-                    })}
-                  </div>
-                )}
-              </div>
             </nav>
           </div>
 
@@ -493,6 +432,14 @@ export default function ProjectExplorer({
                 Salvo localmente{lastSavedAt ? ` · ${lastSavedAt}` : ""}
               </span>
             </div>
+            <button
+              type="button"
+              className="footer-link"
+              onClick={onDownloadReport}
+              disabled={!project}
+            >
+              Baixar memória (.html)
+            </button>
             <button
               type="button"
               className="footer-link"

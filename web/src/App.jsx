@@ -27,6 +27,7 @@ import {
   STATUS_COLOR,
 } from "./utils/status.js";
 import { fetchWithTimeout } from "./utils/http.js";
+import { downloadReportHtml, openPrintableReport } from "./utils/reportExport.js";
 
 const STORAGE_KEY = "engcalc_projects_v17b";
 const SCENARIOS_STORAGE_KEY = "engcalc_scenarios_v21a";
@@ -361,20 +362,7 @@ export default function App() {
         if (saved.length > 0) {
           setProjects(saved);
           setActiveId(saved[0].uid);
-          return;
         }
-
-        const d = await fetchWithTimeout("/api/demo");
-        if (!d.ok) throw new Error("Falha ao carregar projeto demo");
-        const demo = await d.json();
-        const entry = {
-          uid: "demo-industrial",
-          name: demo.project.name || "Planta Industrial",
-          data: demo.project,
-        };
-        setProjects([entry]);
-        setActiveId(entry.uid);
-        setBusLoads(demo.bus_loads || {});
       } catch {
         setApiOk(false);
         if (saved.length > 0) {
@@ -407,6 +395,33 @@ export default function App() {
     setNewProjectName(`Projeto ${projects.length + 1}`);
     setNewProjectMode("empty");
     setNewProjectModalOpen(true);
+  }
+
+  async function handleLoadDemo() {
+    setBusy(true);
+    setError("");
+    try {
+      const response = await fetchWithTimeout("/api/demo");
+      if (!response.ok) throw new Error("Falha ao carregar projeto demo");
+      const demo = await response.json();
+      const entry = {
+        uid: "demo-industrial",
+        name: demo.project.name || "Planta Industrial",
+        data: demo.project,
+      };
+      setProjects((prev) => [
+        ...prev.filter((item) => item.uid !== entry.uid),
+        entry,
+      ]);
+      setActiveId(entry.uid);
+      setActiveNav({ kind: "overview" });
+      setBusLoads(demo.bus_loads || {});
+      pushHistory("Projeto", "Planta demo carregada");
+    } catch (err) {
+      setError(String(err.message || err));
+    } finally {
+      setBusy(false);
+    }
   }
 
   function handleCreateProject(event) {
@@ -475,6 +490,27 @@ export default function App() {
     a.click();
     URL.revokeObjectURL(url);
     pushHistory("Projeto", `Cópia exportada: ${a.download}`);
+  }
+
+  function reportParams() {
+    return {
+      project,
+      busLoads,
+      calcMap,
+      safetyMap,
+      scenarios: activeScenarios,
+    };
+  }
+
+  function handleOpenReport() {
+    if (!project) return;
+    openPrintableReport(reportParams());
+    pushHistory("Relatório", "Memória de cálculo aberta para impressão/PDF");
+  }
+
+  function handleDownloadReport() {
+    if (!project) return;
+    downloadReportHtml(reportParams());
   }
 
   async function handleImportJson(event) {
@@ -897,6 +933,7 @@ export default function App() {
           lastSavedAt={lastSavedAt}
           onSelectNav={handleSelectNav}
           onExportJson={handleExportJson}
+          onDownloadReport={handleDownloadReport}
           onTriggerImport={() => fileInputRef.current?.click()}
           onAddBus={openAddBusModal}
           onEditBus={openEditBusModal}
@@ -910,7 +947,7 @@ export default function App() {
         <input
           ref={fileInputRef}
           type="file"
-          accept=".json"
+          accept=".engcalc.json,.json"
           className="hidden-file-input"
           onChange={handleImportJson}
         />
@@ -945,7 +982,12 @@ export default function App() {
           {/* Header */}
           <header className="workspace-header">
             <div className="header-titles">
-              <h1>{project?.name || "Carregando projeto…"}</h1>
+              <h1>
+                {project?.name ||
+                  (apiOk === null
+                    ? "Carregando projeto…"
+                    : "Nenhum projeto ativo")}
+              </h1>
               <div className="header-meta">
                 <span>
                   <span
@@ -963,6 +1005,13 @@ export default function App() {
               </div>
             </div>
             <div className="header-actions">
+              <button
+                className="btn-ghost"
+                disabled={!project}
+                onClick={handleOpenReport}
+              >
+                Exportar PDF
+              </button>
               <button
                 className="btn-ghost"
                 disabled={!apiOk || busy || !project}
@@ -1093,14 +1142,82 @@ export default function App() {
 
           {/* Deep Emerald Central Stage */}
           {showStageAndList && (
-            <section className="stage-card" aria-label="Diagrama unifilar interativo">
+            <section
+              className={`stage-card ${!project ? "is-empty" : ""}`}
+              aria-label="Diagrama unifilar interativo"
+            >
             <div className="stage-grid-overlay" />
+
+            {!project && (
+              <>
+                <svg
+                  className="empty-stage-illustration"
+                  viewBox="0 0 1000 520"
+                  preserveAspectRatio="xMidYMid slice"
+                  aria-hidden="true"
+                >
+                  <g
+                    fill="none"
+                    stroke="rgba(167, 243, 208, 0.28)"
+                    strokeWidth="1.5"
+                  >
+                    <path d="M90 260H300M700 260H910M300 260H410M590 260H700" />
+                    <path d="M220 260V145H340M780 260V375H660" />
+                    <path d="M340 145H430M570 375H660" />
+                    <path d="M250 145V105M750 375V415" />
+                    <path d="M300 235V285M700 235V285" strokeWidth="4" />
+                    <circle cx="220" cy="260" r="7" fill="#04251c" />
+                    <circle cx="780" cy="260" r="7" fill="#04251c" />
+                    <circle cx="340" cy="145" r="6" fill="#04251c" />
+                    <circle cx="660" cy="375" r="6" fill="#04251c" />
+                    <circle cx="250" cy="105" r="5" fill="#04251c" />
+                    <circle cx="750" cy="415" r="5" fill="#04251c" />
+                    <circle cx="462" cy="260" r="23" />
+                    <circle cx="538" cy="260" r="23" />
+                    <path d="M430 260H439M561 260H570" />
+                  </g>
+                </svg>
+                <div className="empty-stage-content">
+                  <span className="empty-stage-eyebrow">ENGCALC · BANCADA UNIFILAR</span>
+                  <h2>Comece um novo projeto</h2>
+                  <p>
+                    Crie uma instalação do zero ou carregue uma planta para
+                    visualizar e analisar o diagrama.
+                  </p>
+                  <div className="empty-stage-actions">
+                    <button
+                      type="button"
+                      className="btn-lime"
+                      onClick={handleNewProject}
+                    >
+                      Novo projeto
+                    </button>
+                    <button
+                      type="button"
+                      className="empty-stage-link"
+                      onClick={handleLoadDemo}
+                      disabled={busy}
+                    >
+                      {busy ? "Carregando planta demo…" : "Carregar planta demo"}
+                    </button>
+                    <button
+                      type="button"
+                      className="empty-stage-link"
+                      onClick={() => fileInputRef.current?.click()}
+                    >
+                      Importar .engcalc.json
+                    </button>
+                  </div>
+                </div>
+              </>
+            )}
 
             <svg
               viewBox={unifilarLayout.viewBox}
-              className="stage-svg"
+              className={`stage-svg ${project ? "" : "stage-svg-hidden"}`}
               role="img"
               aria-label="Diagrama unifilar MT e BT com indicadores"
+              aria-hidden={!project}
             >
               <defs>
                 <filter id="glow" x="-40%" y="-40%" width="180%" height="180%">
@@ -1245,7 +1362,7 @@ export default function App() {
                           width={node.rectW}
                           height={node.rectH}
                           rx="11"
-                          fill="rgba(5, 46, 36, 0.9)"
+                          fill="#052e24"
                           stroke={color}
                           strokeWidth="2.2"
                         />
@@ -1307,16 +1424,21 @@ export default function App() {
               ))}
 
               {/* Estado vazio para projeto em branco */}
-              {unifilarLayout.isEmpty && (
+              {unifilarLayout.isEmpty && project && (
                 <text
                   x="430"
-                  y="214"
+                  y="207"
                   textAnchor="middle"
                   fill="rgba(209, 250, 229, 0.78)"
                   fontSize="11.5"
                   fontWeight="500"
                 >
-                  Barramento pronto — clique em + Circuito para começar ou importe um .engcalc.json.
+                  <tspan x="430" dy="0">
+                    Barramento pronto — clique em + Circuito
+                  </tspan>
+                  <tspan x="430" dy="17">
+                    para começar ou importe um .engcalc.json.
+                  </tspan>
                 </text>
               )}
             </svg>
@@ -1459,7 +1581,7 @@ export default function App() {
           )}
 
           {/* Filtered Status-Pill Verification List */}
-          {showStageAndList && (
+          {showStageAndList && project && (
           <section className="panel-card">
             <div className="panel-head">
               <div className="panel-title-wrap">
