@@ -74,7 +74,7 @@ export default function CircuitWorkspace({
     Number.isFinite(parsedEditing) && parsedEditing !== circuit.length_m;
 
   const effectiveStatus = safetyReport?.status || calcReport?.status;
-  const statusBadge = resolveStatusPill(effectiveStatus);
+  const statusBadge = statusPillInfo(effectiveStatus);
 
   const checksEntries = Object.entries(safetyReport?.checks || {});
   const summaryEntries = Object.entries(calcReport?.summary || {});

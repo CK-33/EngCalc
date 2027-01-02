@@ -20,6 +20,39 @@ function fmtVoltage(kv) {
   return `${Math.round(kv * 1000)} V`;
 }
 
+function busLabel(bus) {
+  const voltage = fmtVoltage(bus.voltage_kv);
+  const normalizedName = bus.name.replace(/\s+/g, "").toLocaleLowerCase("pt-BR");
+  const normalizedVoltage = voltage.replace(/\s+/g, "").toLocaleLowerCase("pt-BR");
+  return voltage && !normalizedName.includes(normalizedVoltage)
+    ? `${bus.name} · ${voltage}`
+    : bus.name;
+}
+
+function loadNodeCenters(count, centerX, feederXs) {
+  const centers = [];
+  const step = 124;
+  const feederClearance = 64;
+
+  for (let radius = 0; centers.length < count; radius += 1) {
+    const offsets = radius === 0 ? [0] : [-radius * step, radius * step];
+    offsets.forEach((offset) => {
+      const candidate = centerX + offset;
+      const nearFeeder = feederXs.some(
+        (feederX) => Math.abs(candidate - feederX) < feederClearance
+      );
+      const nearNode = centers.some(
+        (nodeX) => Math.abs(candidate - nodeX) < step
+      );
+      if (!nearFeeder && !nearNode && centers.length < count) {
+        centers.push(candidate);
+      }
+    });
+  }
+
+  return centers;
+}
+
 export function buildUnifilarLayout(project) {
   const buses = Array.isArray(project?.buses) ? project.buses : [];
   const circuits = Array.isArray(project?.circuits) ? project.circuits : [];
@@ -98,7 +131,7 @@ export function buildUnifilarLayout(project) {
         {
           id: only.id,
           name: only.name,
-          label: `${only.name} · ${fmtVoltage(only.voltage_kv)}`,
+          label: busLabel(only),
           level: only.level,
           depth: 0,
           x: centerX - 120,
@@ -138,10 +171,7 @@ export function buildUnifilarLayout(project) {
       const node = {
         id: bus.id,
         name: bus.name,
-        label:
-          bus.level === "MT"
-            ? `${bus.name} · ${bus.id}`
-            : `${bus.name} · ${fmtVoltage(bus.voltage_kv)}`,
+        label: busLabel(bus),
         level: bus.level,
         depth,
         x,
@@ -159,6 +189,9 @@ export function buildUnifilarLayout(project) {
   // Posiciona arestas (alimentadores entre barramentos) e nós de carga/motor
   const edges = [];
   const circuitNodes = [];
+  const feederXs = circuits
+    .filter((c) => c.to_bus_id && busPos[c.to_bus_id])
+    .map((c) => busPos[c.to_bus_id].cx);
   let maxY = topY + sortedDepths[sortedDepths.length - 1] * layerGap + 90;
 
   buses.forEach((bus) => {
@@ -189,15 +222,10 @@ export function buildUnifilarLayout(project) {
     // Nós terminais (motores e demais cargas)
     const loadCount = loadList.length;
     if (loadCount > 0) {
-      const gap = Math.min(114, (fromNode.width - 28) / Math.max(loadCount, 1));
-      const startX =
-        loadCount === 1
-          ? fromNode.cx
-          : fromNode.cx - ((loadCount - 1) * Math.max(gap, 96)) / 2;
-      const stepX = loadCount === 1 ? 0 : Math.max(gap, 96);
+      const loadCenters = loadNodeCenters(loadCount, fromNode.cx, feederXs);
 
       loadList.forEach((ct, idx) => {
-        const cx = startX + idx * stepX;
+        const cx = loadCenters[idx];
         const lineY1 = fromNode.y + fromNode.height;
         const isMotor = ct.kind === "motor";
         const nodeY = lineY1 + (isMotor ? 66 : 62);
