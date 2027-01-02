@@ -1190,8 +1190,9 @@ def extract_mt_protection_metrics(
         "icc_min_2f_ka": d["icc_min_2f_ka"],
         "k_pe": d["k_pe"],
         "pe_s_min_mm2": d["pe_s_min_mm2"],
-        "pe_t_max_s": d["pe_t_max_s"],
     }
+    if "pe_t_max_s" in d:
+        out["pe_t_max_s"] = d["pe_t_max_s"]
     if "i2t_demand_a2s" in d:
         out["i2t_demand_a2s"] = d["i2t_demand_a2s"]
         out["k2s2_phase_a2s"] = d["k2s2_phase_a2s"]

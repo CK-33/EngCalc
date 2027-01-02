@@ -174,7 +174,7 @@ export default function BottomDock({
                       const saf = safetyMap?.[c.id];
                       const bus = busMap[c.from_bus_id];
                       const level = bus?.level || c.level || "BT";
-                      const pill = resolveStatusPill(saf?.status || cal?.status);
+                      const pill = statusPillInfo(saf?.status || cal?.status);
                       return (
                         <tr key={c.id}>
                           <td>
@@ -241,7 +241,7 @@ export default function BottomDock({
                   const cal = calcMap?.[c.id];
                   const saf = safetyMap?.[c.id];
                   const st = saf?.status || cal?.status;
-                  const pill = resolveStatusPill(st);
+                  const pill = statusPillInfo(st);
                   return (
                     <div key={c.id} className="dock-row">
                       <div className="dock-row-main">

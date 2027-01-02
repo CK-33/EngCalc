@@ -126,3 +126,26 @@ def test_invalid_project_raises_validation_error() -> None:
     proj = Project(project_id="P-CYC", name="Cyc", buses=(b1, b2), circuits=(c12, c21))
     with pytest.raises(ProjectValidationError):
         evaluate_project_safety(proj)
+
+
+def test_real_icc_bus_and_end_from_upstream_graph() -> None:
+    proj = build_demo_industrial_project()
+    rep = evaluate_project_safety(proj)
+    by_id = {r.circuit_id: r for r in rep.circuit_reports}
+
+    ilum = by_id["CT-QGBT-ILUM"].checks
+    m15 = by_id["CT-CCM-M15"].checks
+    assert ilum["icc_bus_source"] == "grafo_impedancias"
+    assert abs(ilum["icc_bus_ka"] - 11.6901) < 0.05
+    assert abs(m15["icc_bus_ka"] - 8.671) < 0.05
+    assert abs(m15["icc_end_ka"] - 3.045) < 0.05
+    assert m15["icu_ok"] is True
+
+
+def test_mt_without_manufacturer_k_is_not_verified() -> None:
+    proj = build_demo_industrial_project()
+    rep = evaluate_project_safety(proj)
+    by_id = {r.circuit_id: r for r in rep.circuit_reports}
+    mt = by_id["CT-MT-QGBT"]
+    assert mt.status == Status.NOT_VERIFIED.value
+    assert mt.checks["Curto-circuito da fase MT (6.2.6)"] == Status.NOT_VERIFIED.value

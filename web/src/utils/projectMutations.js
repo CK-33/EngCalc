@@ -262,6 +262,20 @@ export function addOrUpdateCircuit(project, circuitData, isEdit = false) {
   return { project: next, circuit: circuitRecord };
 }
 
+export function getCircuitCable(project, circuit) {
+  if (!project || !circuit?.cable_id || !Array.isArray(project.cables)) {
+    return null;
+  }
+  return project.cables.find((cb) => cb.id === circuit.cable_id) || null;
+}
+
+export function getCircuitLengthM(project, circuit) {
+  const cable = getCircuitCable(project, circuit);
+  return typeof cable?.length_m === "number" && Number.isFinite(cable.length_m)
+    ? cable.length_m
+    : null;
+}
+
 export function deleteCircuit(project, circuitId) {
   const circuits = project?.circuits || [];
   if (!circuits.some((c) => c.id === circuitId)) {

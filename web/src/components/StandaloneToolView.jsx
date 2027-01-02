@@ -305,7 +305,7 @@ export default function StandaloneToolView({
   }
 
   const statusPill = response
-    ? resolveStatusPill(response.overall_status)
+    ? statusPillInfo(response.overall_status)
     : null;
   const result = response?.result || null;
   const isStructuredReport =
@@ -514,7 +514,7 @@ export default function StandaloneToolView({
                   <h3 className="standalone-block-title">Verificações</h3>
                   <div className="fact-list">
                     {verificationList.map((v, idx) => {
-                      const pill = resolveStatusPill(v.status);
+                      const pill = statusPillInfo(v.status);
                       return (
                         <div
                           key={`${v.criterion}-${idx}`}
@@ -684,7 +684,7 @@ export default function StandaloneToolView({
                   </thead>
                   <tbody>
                     {auditRows.map((row, idx) => {
-                      const pill = resolveStatusPill(row.status);
+                      const pill = statusPillInfo(row.status);
                       return (
                         <tr key={`${row.verification}-${idx}`}>
                           <td>

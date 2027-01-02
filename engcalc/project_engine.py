@@ -44,14 +44,16 @@ from engcalc.project_model import (
 )
 from engcalc.voltage_drop import compute_voltage_drop, max_length_for_drop_m
 
-_DEFAULT_BT_CSV = Path("data/cabo_bt_prysmian_b1_pvc.csv")
-_DEFAULT_MT_CSV = Path("data/cabo_mt_nbr14039_tab28_cu.csv")
+_DATA_DIR = Path(__file__).resolve().parent.parent / "data"
+_DEFAULT_BT_CSV = _DATA_DIR / "cabo_bt_prysmian_b1_pvc.csv"
+_DEFAULT_MT_CSV = _DATA_DIR / "cabo_mt_nbr14039_tab28_cu.csv"
 
 _STATUS_RANK = {
     Status.PASS.value: 0,
     Status.PASS_WITH_ASSUMPTIONS.value: 1,
     Status.NOT_VERIFIED.value: 2,
-    Status.FAIL.value: 3,
+    Status.INDETERMINATE_TOLERANCE.value: 3,
+    Status.FAIL.value: 4,
 }
 
 
@@ -95,7 +97,7 @@ def _effective_circuit_hash(
         "design_current_a": round(design_current_a, 9),
         "bt_drop_limit_pct": round(bt_drop_limit_pct, 6),
         "mt_drop_limit_pct": round(mt_drop_limit_pct, 6),
-        "engine_version": "m15.v1",
+        "engine_version": "m15.v2",
     }
     raw = json.dumps(payload, sort_keys=True, separators=(",", ":"))
     return hashlib.sha256(raw.encode("utf-8")).hexdigest()
@@ -161,19 +163,43 @@ def _evaluate_bt_circuit(
     fa = cable.grouping_factor
     min_sec = 1.5 if circuit.kind == "lighting" else 2.5
 
+    assumptions: list[str] = []
+    if cable.material != "Cu" or cable.insulation != "PVC" or cable.method != "B1":
+        assumptions.append(
+            "Tabela BT carregada cobre apenas Cu/PVC 70 °C método B1 "
+            f"(cabo informado: {cable.material}/{cable.insulation}/{cable.method})."
+        )
+
+    s_sel: float | None = None
+    iz_tab_sel: float | None = None
+    iz_corr_sel: float | None = None
+    ib_eq: float | None = None
+    sel_error: str | None = None
     try:
-        s_sel, iz_tab, iz_corr, ib_eq = select_conductor_section(
+        s_sel, iz_tab_sel, iz_corr_sel, ib_eq = select_conductor_section(
             design_current_a, ft, fa, min_sec, bt_table
         )
-        amp_ok = True
-        amp_status = Status.PASS.value
     except ValueError as exc:
-        return Status.FAIL.value, {
-            "level": "BT",
-            "design_current_a": round(design_current_a, 4),
-            "ampacity_ok": False,
-            "error": str(exc),
-        }
+        sel_error = str(exc)
+
+    table_map = {float(sec): float(iz) for sec, iz in bt_table}
+    iz_inst_tab = table_map.get(float(cable.section_mm2))
+    if iz_inst_tab is not None:
+        iz_inst_corr = iz_inst_tab * ft * fa
+        amp_ok = iz_inst_corr >= design_current_a - 1e-9
+        if not amp_ok:
+            amp_status = Status.FAIL.value
+        elif assumptions:
+            amp_status = Status.PASS_WITH_ASSUMPTIONS.value
+        else:
+            amp_status = Status.PASS.value
+    else:
+        iz_inst_corr = None
+        amp_ok = False
+        amp_status = Status.NOT_VERIFIED.value
+        assumptions.append(
+            f"Seção instalada {cable.section_mm2} mm² não encontrada na tabela BT."
+        )
 
     v_ll = bus.voltage_kv * 1000.0
     three_phase = bus.system == "3F"
@@ -191,17 +217,21 @@ def _evaluate_bt_circuit(
     vd_status = Status.PASS.value if vd_ok else Status.FAIL.value
 
     status = _worst_status([amp_status, vd_status])
-    return status, {
+    summary: dict[str, Any] = {
         "level": "BT",
         "module_ids": ["1.1", "1.2"],
         "design_current_a": round(design_current_a, 4),
         "power_factor": round(power_factor, 4),
         "ft": round(ft, 4),
         "fa": round(fa, 4),
-        "ib_equiv_a": round(ib_eq, 4),
+        "ib_equiv_a": round(ib_eq, 4) if ib_eq is not None else None,
         "selected_section_mm2": s_sel,
-        "iz_table_a": iz_tab,
-        "iz_corr_a": round(iz_corr, 4),
+        "iz_table_selected_a": iz_tab_sel,
+        "iz_corr_selected_a": (
+            round(iz_corr_sel, 4) if iz_corr_sel is not None else None
+        ),
+        "iz_table_a": iz_inst_tab,
+        "iz_corr_a": round(iz_inst_corr, 4) if iz_inst_corr is not None else None,
         "cable_section_mm2": cable.section_mm2,
         "ampacity_ok": amp_ok,
         "dv_v": round(dv_v, 4),
@@ -210,6 +240,11 @@ def _evaluate_bt_circuit(
         "l_max_m": round(l_max_m, 2),
         "voltage_drop_ok": vd_ok,
     }
+    if sel_error:
+        summary["selection_error"] = sel_error
+    if assumptions:
+        summary["assumptions"] = assumptions
+    return status, summary
 
 
 def _evaluate_mt_circuit(
@@ -228,12 +263,27 @@ def _evaluate_mt_circuit(
             "reason": "Corrente de projeto nula.",
         }
 
-    method = cable.method if cable.method in ("D", "E", "F") else "D"
+    if cable.method not in ("D", "E", "F"):
+        return Status.NOT_VERIFIED.value, {
+            "level": "MT",
+            "design_current_a": round(design_current_a, 4),
+            "reason": (
+                f"Método MT '{cable.method}' não suportado pelo motor "
+                "(suportados: D, E, F)."
+            ),
+        }
+    method = cable.method
     soil_res = (
         cable.soil_resistivity_k_m_w
         if cable.soil_resistivity_k_m_w is not None
         else 2.5
     )
+    assumptions: list[str] = []
+    if method == "D" and cable.soil_resistivity_k_m_w is not None:
+        assumptions.append(
+            "Método D consulta tabela de ar em mt_conductor.py; "
+            f"soil_resistivity_k_m_w={cable.soil_resistivity_k_m_w} não foi aplicado."
+        )
 
     try:
         # Pré-valida tabela para erro legível caso CSV esteja ausente
@@ -270,8 +320,11 @@ def _evaluate_mt_circuit(
     vd_ok = dv_pct <= mt_drop_limit_pct + 1e-9
     vd_status = Status.PASS.value if vd_ok else Status.FAIL.value
 
-    status = _worst_status([res_c.status.value, vd_status])
-    return status, {
+    status_list = [res_c.status.value, vd_status]
+    if assumptions and res_c.status.value == Status.PASS.value:
+        status_list.append(Status.PASS_WITH_ASSUMPTIONS.value)
+    status = _worst_status(status_list)
+    summary: dict[str, Any] = {
         "level": "MT",
         "module_ids": ["2.1", "2.2"],
         "design_current_a": round(design_current_a, 4),
@@ -291,6 +344,9 @@ def _evaluate_mt_circuit(
         "l_max_m": round(l_max_m, 2),
         "voltage_drop_ok": vd_ok,
     }
+    if assumptions:
+        summary["assumptions"] = assumptions
+    return status, summary
 
 
 def _topological_circuits(project: Project) -> list[Circuit]:
@@ -418,14 +474,67 @@ def recalculate_project(
             )
         )
 
+    # Acumula queda de tensão em série percorrendo `bus.upstream_bus_id`
+    feeder_to_bus: dict[str, Circuit] = {}
+    for ct in project.circuits:
+        if ct.to_bus_id is not None and ct.to_bus_id not in feeder_to_bus:
+            feeder_to_bus[ct.to_bus_id] = ct
+
+    rep_by_id: dict[str, CircuitEvalReport] = {r.circuit_id: r for r in reports}
+
+    def _upstream_dv_pct(bus_id: str) -> tuple[float, float]:
+        total = 0.0
+        total_bt = 0.0
+        cur_id: str | None = bus_id
+        visited: set[str] = set()
+        while cur_id and cur_id not in visited:
+            visited.add(cur_id)
+            feeder = feeder_to_bus.get(cur_id)
+            if feeder is None:
+                break
+            f_rep = rep_by_id.get(feeder.id)
+            if f_rep is not None:
+                f_dv = float(f_rep.summary.get("dv_pct") or 0.0)
+                total += f_dv
+                if f_rep.level == "BT":
+                    total_bt += f_dv
+            cur_id = buses[feeder.from_bus_id].id
+        return total, total_bt
+
+    final_reports: list[CircuitEvalReport] = []
+    for r in reports:
+        ct = updated_circuits_by_id[r.circuit_id]
+        summary = dict(r.summary)
+        status = r.status
+        if isinstance(summary.get("dv_pct"), (int, float)):
+            dv_seg = float(summary["dv_pct"])
+            dv_up, dv_up_bt = _upstream_dv_pct(ct.from_bus_id)
+            dv_cum = dv_up + dv_seg
+            dv_cum_bt = dv_up_bt + (dv_seg if r.level == "BT" else 0.0)
+            limit = float(
+                summary.get("dv_limit_pct")
+                or (mt_drop_limit_pct if r.level == "MT" else bt_drop_limit_pct)
+            )
+            cum_ok = dv_cum <= limit + 1e-9
+            summary["dv_upstream_pct"] = round(dv_up, 4)
+            summary["dv_cumulative_bt_pct"] = round(dv_cum_bt, 4)
+            summary["dv_cumulative_pct"] = round(dv_cum, 4)
+            summary["dv_cumulative_ok"] = cum_ok
+            if not cum_ok:
+                status = _worst_status([status, Status.FAIL.value])
+            if ct.last_snapshot is not None:
+                new_snap = replace(ct.last_snapshot, status=status, summary=summary)
+                updated_circuits_by_id[ct.id] = replace(ct, last_snapshot=new_snap)
+        final_reports.append(replace(r, status=status, summary=summary))
+
     ordered_circuits = tuple(updated_circuits_by_id[ct.id] for ct in project.circuits)
     updated_project = replace(project, circuits=ordered_circuits)
-    overall = _worst_status([r.status for r in reports])
+    overall = _worst_status([r.status for r in final_reports])
 
     return ProjectRunReport(
         project=updated_project,
         bus_loads=bus_loads,
-        circuit_reports=tuple(reports),
+        circuit_reports=tuple(final_reports),
         recalculated_ids=tuple(recalc_ids),
         skipped_fresh_ids=tuple(skipped_ids),
         overall_status=overall,

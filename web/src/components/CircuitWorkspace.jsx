@@ -44,6 +44,7 @@ function fmt(val, dec = 2) {
 
 export default function CircuitWorkspace({
   circuit,
+  circuitLengthM = null,
   parentBus,
   calcReport,
   safetyReport,
@@ -69,9 +70,16 @@ export default function CircuitWorkspace({
 
   if (!circuit) return null;
 
-  const parsedEditing = Number(String(editingLength).replace(",", "."));
+  const rawEditing = String(editingLength ?? "").trim();
+  const parsedEditing =
+    rawEditing === "" ? NaN : Number(rawEditing.replace(",", "."));
+  const hasCircuitLength =
+    typeof circuitLengthM === "number" && Number.isFinite(circuitLengthM);
   const isLengthDirty =
-    Number.isFinite(parsedEditing) && parsedEditing !== circuit.length_m;
+    rawEditing !== "" &&
+    Number.isFinite(parsedEditing) &&
+    hasCircuitLength &&
+    parsedEditing !== circuitLengthM;
 
   const effectiveStatus = safetyReport?.status || calcReport?.status;
   const statusBadge = statusPillInfo(effectiveStatus);
@@ -126,7 +134,7 @@ export default function CircuitWorkspace({
             <div className="kv-card">
               <div className="kv-label">Status do recálculo</div>
               <div className="kv-value">
-                {calcReport?.from_cache === true
+                {calcReport?.recalculated === false
                   ? "Em cache"
                   : calcReport
                   ? "Recalculado"
@@ -152,7 +160,7 @@ export default function CircuitWorkspace({
             </div>
             <div className="kv-card">
               <div className="kv-label">Comprimento atual</div>
-              <div className="kv-value">{fmt(circuit.length_m, 1)} m</div>
+              <div className="kv-value">{fmt(circuitLengthM, 1)} m</div>
             </div>
           </div>
         )}
@@ -349,7 +357,7 @@ export default function CircuitWorkspace({
 
       {isLengthDirty && (
         <div className="cw-dirty-banner">
-          Alteração pendente em <code>length_m</code> ({fmt(circuit.length_m, 1)}{" "}
+          Alteração pendente em <code>length_m</code> ({fmt(circuitLengthM, 1)}{" "}
           m → {fmt(parsedEditing, 1)} m). Clique em{" "}
           <strong>Aplicar &amp; recalcular</strong> para atualizar os
           resultados.

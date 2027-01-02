@@ -106,11 +106,15 @@ def test_bt_csv_all_21_rows_match_nbr5410_table_36() -> None:
 
 
 def test_mt_protection_adiabatic_time_boundary_5s() -> None:
-    res_at = evaluate_mt_protection(substation_kva=500.0, t_cc_s=5.0)
+    res_at = evaluate_mt_protection(
+        substation_kva=500.0, t_cc_s=5.0, pe_section_mm2=120.0
+    )
     v_at = next(v for v in res_at.verifications if "PE adiabático" in v.criterion)
     assert v_at.status == Status.PASS
 
-    res_over = evaluate_mt_protection(substation_kva=500.0, t_cc_s=5.001)
+    res_over = evaluate_mt_protection(
+        substation_kva=500.0, t_cc_s=5.001, pe_section_mm2=120.0
+    )
     v_over = next(v for v in res_over.verifications if "PE adiabático" in v.criterion)
     assert v_over.status == Status.NOT_VERIFIED
 

@@ -116,6 +116,34 @@ def test_mt_prot_pe_adiabatic_exact_reversibility() -> None:
     assert math.isclose(t_back, 0.25, rel_tol=1e-9)
 
 
+def test_mt_prot_pe_no_tautology_without_installed_section() -> None:
+    res_no_pe = evaluate_mt_protection(
+        substation_kva=500.0,
+        icc_3f_max_ka=8.0,
+        t_cc_s=0.25,
+        k_phase_manufacturer=143.0,
+        pe_section_mm2=None,
+    )
+    derived_names = {d.name for d in res_no_pe.derived}
+    assert "pe_t_max_s" not in derived_names
+    pe_v = next(v for v in res_no_pe.verifications if "PE adiabático" in v.criterion)
+    assert pe_v.status == Status.NOT_VERIFIED
+
+    res_with_pe = evaluate_mt_protection(
+        substation_kva=500.0,
+        icc_3f_max_ka=8.0,
+        t_cc_s=0.25,
+        k_phase_manufacturer=143.0,
+        pe_section_mm2=35.0,
+    )
+    m = extract_mt_protection_metrics(res_with_pe)
+    assert m["pe_t_max_s"] > 0.25
+    pe_v_ok = next(
+        v for v in res_with_pe.verifications if "PE adiabático" in v.criterion
+    )
+    assert pe_v_ok.status == Status.PASS
+
+
 def test_mt_prot_pe_above_5s_not_verified() -> None:
     # Usa S_fase = 240 mm² para isolar o limite t <= 5 s do PE (fase atende)
     res = evaluate_mt_protection(

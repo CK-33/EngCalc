@@ -40,8 +40,9 @@ from engcalc.project_model import (
 )
 from engcalc.project_protection import GridSafetyParams, evaluate_project_safety
 
-_DEFAULT_BT_CSV = Path("data/cabo_bt_prysmian_b1_pvc.csv")
-_DEFAULT_MT_CSV = Path("data/cabo_mt_nbr14039_tab28_cu.csv")
+_DATA_DIR = Path(__file__).resolve().parent.parent / "data"
+_DEFAULT_BT_CSV = _DATA_DIR / "cabo_bt_prysmian_b1_pvc.csv"
+_DEFAULT_MT_CSV = _DATA_DIR / "cabo_mt_nbr14039_tab28_cu.csv"
 
 
 def handle_health() -> dict[str, str]:
@@ -110,7 +111,19 @@ def handle_safety(
     """Executa varredura de partida (1.3) e proteção/curto (1.4/2.3) (M16)."""
     proj = Project.from_dict(project_payload)
     cfg = GridSafetyParams(**(safety_params or {}))
-    rep = evaluate_project_safety(proj, cfg, iz_corr_map=iz_corr_map)
+    eff_iz_map = iz_corr_map
+    if eff_iz_map is None:
+        calc_rep = recalculate_project(
+            proj,
+            bt_csv_path=_DEFAULT_BT_CSV,
+            mt_csv_path=_DEFAULT_MT_CSV,
+        )
+        eff_iz_map = {
+            r.circuit_id: float(r.summary["iz_corr_a"])
+            for r in calc_rep.circuit_reports
+            if isinstance(r.summary.get("iz_corr_a"), (int, float))
+        }
+    rep = evaluate_project_safety(proj, cfg, iz_corr_map=eff_iz_map)
     return {
         "bus_loads": {k: asdict(v) for k, v in rep.bus_loads.items()},
         "circuit_reports": [asdict(r) for r in rep.circuit_reports],

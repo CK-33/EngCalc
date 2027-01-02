@@ -57,8 +57,12 @@ def test_safety_returns_counts_and_motor_scenarios() -> None:
     demo = handle_demo()["project"]
     res = handle_safety(demo)
     assert sum(res["summary_counts"].values()) == 5
-    assert "CT-MT-QGBT" in res["failing_circuit_ids"]
+    # Sem k de fabricante MT informado, CT-MT-QGBT permanece nao_verificado
+    assert "CT-MT-QGBT" in res["not_verified_circuit_ids"]
     by_id = {r["circuit_id"]: r for r in res["circuit_reports"]}
+    # /api/safety deriva iz_corr_map automaticamente sobre o cabo instalado
+    assert by_id["CT-CCM-M15"]["checks"]["ir_le_iz"] is True
+    assert by_id["CT-QGBT-CCM"]["checks"]["ir_le_iz"] is False
     assert len(by_id["CT-CCM-M75"]["starting_scenarios"]) == 3
 
 

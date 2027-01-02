@@ -14,6 +14,7 @@ import {
   addOrUpdateCircuit,
   deleteBus,
   deleteCircuit,
+  getCircuitLengthM,
 } from "./utils/projectMutations.js";
 import {
   cloneProject,
@@ -32,14 +33,49 @@ import { downloadReportHtml, openPrintableReport } from "./utils/reportExport.js
 const STORAGE_KEY = "engcalc_projects_v17b";
 const SCENARIOS_STORAGE_KEY = "engcalc_scenarios_v21a";
 
+function sanitizeProjectData(data) {
+  if (!data || typeof data !== "object" || Array.isArray(data)) {
+    return { data: null, sanitized: false };
+  }
+  const hasBuses = Array.isArray(data.buses);
+  const hasCircuits = Array.isArray(data.circuits);
+  if (!hasBuses || !hasCircuits) {
+    return { data: null, sanitized: false };
+  }
+  let sanitized = false;
+  const circuits = data.circuits.map((c) => {
+    if (c && typeof c === "object" && "length_m" in c) {
+      sanitized = true;
+      const { length_m: _legacyLen, ...rest } = c;
+      return rest;
+    }
+    return c;
+  });
+  return {
+    data: sanitized ? { ...data, circuits } : data,
+    sanitized,
+  };
+}
+
 function loadSavedScenarios() {
   try {
     const raw = localStorage.getItem(SCENARIOS_STORAGE_KEY);
     if (!raw) return {};
     const parsed = JSON.parse(raw);
-    return parsed && typeof parsed === "object" && !Array.isArray(parsed)
-      ? parsed
-      : {};
+    if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) {
+      return {};
+    }
+    const clean = {};
+    Object.entries(parsed).forEach(([uid, list]) => {
+      if (!Array.isArray(list)) return;
+      clean[uid] = list
+        .filter((s) => s && typeof s === "object" && s.projectData)
+        .map((s) => {
+          const { data } = sanitizeProjectData(s.projectData);
+          return data ? { ...s, projectData: data } : s;
+        });
+    });
+    return clean;
   } catch {
     return {};
   }
@@ -62,16 +98,51 @@ function fmt(val, dec = 2) {
 function loadSavedProjects() {
   try {
     const raw = localStorage.getItem(STORAGE_KEY);
-    if (!raw) return [];
+    if (!raw) return { items: [], warning: "" };
     const parsed = JSON.parse(raw);
-    return Array.isArray(parsed) ? parsed : [];
+    if (!Array.isArray(parsed)) {
+      return {
+        items: [],
+        warning:
+          "Dados locais antigos/incompatíveis foram ignorados. Crie ou carregue um projeto.",
+      };
+    }
+    const items = [];
+    let dropped = 0;
+    let sanitizedAny = false;
+    parsed.forEach((entry) => {
+      if (!entry || typeof entry !== "object" || !entry.uid) {
+        dropped += 1;
+        return;
+      }
+      const { data, sanitized } = sanitizeProjectData(entry.data);
+      if (!data) {
+        dropped += 1;
+        return;
+      }
+      if (sanitized) sanitizedAny = true;
+      items.push({ ...entry, data });
+    });
+    const notes = [];
+    if (sanitizedAny) {
+      notes.push("Campos legados (circuit.length_m) foram removidos automaticamente.");
+    }
+    if (dropped > 0) {
+      notes.push(`${dropped} registro(s) local(is) inválido(s) foram ignorados.`);
+    }
+    return { items, warning: notes.join(" ") };
   } catch {
-    return [];
+    return {
+      items: [],
+      warning:
+        "Não foi possível ler os projetos salvos localmente (JSON inválido). Iniciando limpo.",
+    };
   }
 }
 
 export default function App() {
   const fileInputRef = useRef(null);
+  const runSeqRef = useRef(0);
 
   const [apiOk, setApiOk] = useState(null);
   const [projects, setProjects] = useState([]);
@@ -172,15 +243,21 @@ export default function App() {
       const nextList = list.map((scen) => {
         if (scen.id !== scenarioId) return scen;
         const nextProject = JSON.parse(JSON.stringify(scen.projectData));
+        const { length_m: patchLengthM, ...circuitPatch } = patch || {};
         let linkedCableId = null;
         nextProject.circuits = (nextProject.circuits || []).map((c) => {
           if (c.id !== circuitId) return c;
           linkedCableId = c.cable_id || null;
-          return { ...c, ...patch };
+          return { ...c, ...circuitPatch };
         });
-        if (linkedCableId && typeof patch.length_m === "number") {
+        if (
+          linkedCableId &&
+          typeof patchLengthM === "number" &&
+          Number.isFinite(patchLengthM) &&
+          patchLengthM > 0
+        ) {
           nextProject.cables = (nextProject.cables || []).map((cb) =>
-            cb.id === linkedCableId ? { ...cb, length_m: patch.length_m } : cb
+            cb.id === linkedCableId ? { ...cb, length_m: patchLengthM } : cb
           );
         }
         return {
@@ -266,7 +343,7 @@ export default function App() {
     );
     pushHistory("Cenário", `Promovido: ${scenario.name}`);
     setActiveNav({ kind: "overview" });
-    runCascadeAndSafety(nextProject, { force: false });
+    runCascadeAndSafety(nextProject, { force: false, targetUid: activeId });
   }
 
   function handleDeleteScenario(scenarioId) {
@@ -286,8 +363,12 @@ export default function App() {
     }
   }
 
-  async function runCascadeAndSafety(targetProj, { force = false } = {}) {
+  async function runCascadeAndSafety(
+    targetProj,
+    { force = false, targetUid = activeId } = {}
+  ) {
     if (!targetProj) return;
+    const reqId = ++runSeqRef.current;
     setBusy(true);
     setError("");
     try {
@@ -297,6 +378,7 @@ export default function App() {
         body: JSON.stringify({ project: targetProj, force }),
       });
       const calcData = await calcRes.json();
+      if (reqId !== runSeqRef.current) return;
       if (!calcRes.ok) {
         throw new Error(calcData.detail || "Falha no recálculo (M15)");
       }
@@ -307,6 +389,7 @@ export default function App() {
         body: JSON.stringify({ project: calcData.project }),
       });
       const safData = await safRes.json();
+      if (reqId !== runSeqRef.current) return;
       if (!safRes.ok) {
         throw new Error(safData.detail || "Falha na varredura (M16)");
       }
@@ -323,17 +406,19 @@ export default function App() {
       setBusLoads(calcData.bus_loads || {});
       setCalcMap(nextCalc);
       setSafetyMap(nextSaf);
-      setProjects((prev) =>
-        prev.map((item) =>
-          item.uid === activeId
-            ? {
-                ...item,
-                name: calcData.project.name || item.name,
-                data: calcData.project,
-              }
-            : item
-        )
-      );
+      if (targetUid) {
+        setProjects((prev) =>
+          prev.map((item) =>
+            item.uid === targetUid
+              ? {
+                  ...item,
+                  name: calcData.project.name || item.name,
+                  data: calcData.project,
+                }
+              : item
+          )
+        );
+      }
       const reviewInRun = (safData.circuit_reports || []).filter(
         (s) => s.status === "nao_atende" || s.status === "nao_verificado"
       ).length;
@@ -345,15 +430,22 @@ export default function App() {
         `${calcData.recalculated_ids.length} recalculados · ${reviewInRun} a revisar`
       );
     } catch (err) {
+      if (reqId !== runSeqRef.current) return;
       setError(String(err.message || err));
     } finally {
-      setBusy(false);
+      if (reqId === runSeqRef.current) {
+        setBusy(false);
+      }
     }
   }
 
   useEffect(() => {
     async function boot() {
-      const saved = loadSavedProjects();
+      const { items: saved, warning } = loadSavedProjects();
+      if (warning) {
+        setError(warning);
+        pushHistory("Armazenamento", warning);
+      }
       try {
         const h = await fetchWithTimeout("/health");
         if (!h.ok) throw new Error("API offline");
@@ -382,7 +474,7 @@ export default function App() {
     setCalcMap({});
     setSafetyMap({});
     setInspected(null);
-    runCascadeAndSafety(project, { force: false });
+    runCascadeAndSafety(project, { force: false, targetUid: activeId });
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [activeId, apiOk]);
 
@@ -486,7 +578,7 @@ export default function App() {
     const url = URL.createObjectURL(blob);
     const a = document.createElement("a");
     a.href = url;
-    a.download = `${(project.id || "projeto").toLowerCase()}.engcalc.json`;
+    a.download = `${(project.project_id || "projeto").toLowerCase()}.engcalc.json`;
     a.click();
     URL.revokeObjectURL(url);
     pushHistory("Projeto", `Cópia exportada: ${a.download}`);
@@ -552,8 +644,9 @@ export default function App() {
   function openInspectCircuit(cid) {
     const c = project?.circuits.find((item) => item.id === cid);
     if (!c) return;
+    const lenM = getCircuitLengthM(project, c);
     setInspected({ type: "circuit", id: cid });
-    setEditingLength(String(c.length_m ?? ""));
+    setEditingLength(lenM !== null ? String(lenM) : "");
   }
 
   function openInspectBus(bid) {
@@ -583,7 +676,14 @@ export default function App() {
     const updated = JSON.parse(JSON.stringify(project));
     const target = updated.circuits.find((c) => c.id === inspected.id);
     if (!target) return;
-    target.length_m = val;
+    const cable = target.cable_id
+      ? (updated.cables || []).find((cb) => cb.id === target.cable_id)
+      : null;
+    if (!cable) {
+      setError("Este circuito não possui cabo vinculado para editar o comprimento.");
+      return;
+    }
+    cable.length_m = val;
     pushHistory("Edição", `${inspected.id} alterado para ${val} m`);
     await runCascadeAndSafety(updated, { force: false });
   }
@@ -735,13 +835,25 @@ export default function App() {
     return "#6ee7b7";
   }
 
+  const motorFocus = useMemo(() => {
+    const motorCircuitIds = new Set();
+    const motorBusIds = new Set();
+    (project?.circuits || []).forEach((c) => {
+      if (c.motor_id || c.kind === "motor") {
+        motorCircuitIds.add(c.id);
+        if (c.from_bus_id) motorBusIds.add(c.from_bus_id);
+      }
+    });
+    return { motorCircuitIds, motorBusIds };
+  }, [project]);
+
   function nodeOpacity(kind, id) {
     if (activeCategory === "barramentos") {
       return kind === "bus" ? 1 : 0.26;
     }
     if (activeCategory === "partida") {
-      if (id === "CT-CCM-M75" || id === "CT-CCM-M15") return 1;
-      if (id === "BUS-CCM-01") return 0.55;
+      if (kind === "circuit" && motorFocus.motorCircuitIds.has(id)) return 1;
+      if (kind === "bus" && motorFocus.motorBusIds.has(id)) return 0.55;
       return 0.26;
     }
     return kind === "circuit" ? 1 : 0.85;
@@ -770,13 +882,14 @@ export default function App() {
 
     const ampRows = circuits.map((c) => {
       const cal = calcMap[c.id];
+      const lenM = getCircuitLengthM(project, c);
       return {
         key: `amp-${c.id}`,
         kind: "circuit",
         targetId: c.id,
         text: `${c.name} · seção ${cal?.summary?.selected_section_mm2 ?? "—"} mm²`,
         meta: `${c.id} · Ib ${fmt(cal?.design_current_a, 2)} A · ${fmt(
-          c.length_m,
+          lenM,
           1
         )} m`,
         status: cal?.status || "idle",
@@ -785,13 +898,14 @@ export default function App() {
 
     const dvRows = circuits.map((c) => {
       const cal = calcMap[c.id];
+      const lenM = getCircuitLengthM(project, c);
       return {
         key: `dv-${c.id}`,
         kind: "circuit",
         targetId: c.id,
         text: `${c.name} · queda de tensão ${fmt(cal?.summary?.dv_pct, 3)}%`,
         meta: `${c.id} · L máx ${fmt(cal?.summary?.l_max_m, 1)} m · comp. ${fmt(
-          c.length_m,
+          lenM,
           1
         )} m`,
         status: cal?.status || "idle",
@@ -839,6 +953,7 @@ export default function App() {
 
     const shortRows = circuits.map((c) => {
       const saf = safetyMap[c.id];
+      const fromBus = buses.find((b) => b.id === c.from_bus_id);
       const failingChecks = Object.entries(saf?.checks || {})
         .filter(([, v]) => v === false)
         .map(([k]) => k);
@@ -853,7 +968,7 @@ export default function App() {
             ? "critérios térmicos/curto sem bloqueio"
             : "aguardando verificação"
         }`,
-        meta: `${c.id} · ${c.level || ""}`,
+        meta: `${c.id} · ${fromBus?.level || ""}`,
         status: saf?.status || "idle",
       };
     });
@@ -911,6 +1026,11 @@ export default function App() {
   const btBusCount = (project?.buses || []).filter((b) => b.level === "BT").length;
   const mtBusCount = (project?.buses || []).filter((b) => b.level === "MT").length;
   const unifilarLayout = useMemo(() => buildUnifilarLayout(project), [project]);
+  const [vbX, vbY, vbW, vbH] = String(unifilarLayout.viewBox || "0 0 860 400")
+    .split(/\s+/)
+    .map(Number);
+  const haloCx = Number.isFinite(vbX) && Number.isFinite(vbW) ? vbX + vbW / 2 : 430;
+  const haloCy = Number.isFinite(vbY) && Number.isFinite(vbH) ? vbY + vbH / 2 : 200;
 
   return (
     <div className="app-frame">
@@ -1050,7 +1170,7 @@ export default function App() {
                 </div>
                 <div className="kv-card">
                   <div className="kv-label">ID</div>
-                  <div className="kv-value">{project?.id || "—"}</div>
+                  <div className="kv-value">{project?.project_id || "—"}</div>
                 </div>
                 <div className="kv-card">
                   <div className="kv-label">Schema</div>
@@ -1231,16 +1351,16 @@ export default function App() {
 
               {/* Center halo circle */}
               <circle
-                cx="430"
-                cy="200"
+                cx={haloCx}
+                cy={haloCy}
                 r="138"
                 fill="rgba(52, 211, 153, 0.08)"
                 stroke="rgba(167, 243, 208, 0.14)"
                 strokeWidth="1"
               />
               <circle
-                cx="430"
-                cy="200"
+                cx={haloCx}
+                cy={haloCy}
                 r="92"
                 fill="rgba(16, 185, 129, 0.07)"
               />
@@ -1494,6 +1614,7 @@ export default function App() {
           {showStageAndList && selCircuit && (
             <CircuitWorkspace
               circuit={selCircuit}
+              circuitLengthM={getCircuitLengthM(project, selCircuit)}
               parentBus={selParentBus}
               calcReport={selCalc}
               safetyReport={selSafety}

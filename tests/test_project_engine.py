@@ -191,3 +191,34 @@ def test_bt_voltage_drop_violation_marks_fail() -> None:
     by_id = {r.circuit_id: r for r in rep.circuit_reports}
     assert by_id["CT-QGBT-ILUM"].status == Status.FAIL.value
     assert by_id["CT-QGBT-ILUM"].summary["voltage_drop_ok"] is False
+
+
+def test_bt_ampacity_uses_installed_cable_section() -> None:
+    proj = build_demo_industrial_project()
+    rep = _run(proj)
+    by_id = {r.circuit_id: r for r in rep.circuit_reports}
+    ilum = by_id["CT-QGBT-ILUM"]
+    # Selecionado 6 mm², mas instalado 4 mm² (Iz=28 A < Ib=28,79 A)
+    assert ilum.summary["selected_section_mm2"] == 6.0
+    assert ilum.summary["cable_section_mm2"] == 4.0
+    assert ilum.summary["ampacity_ok"] is False
+    assert ilum.status == Status.FAIL.value
+
+
+def test_cumulative_voltage_drop_series_m15() -> None:
+    rep = _run(build_demo_industrial_project())
+    by_id = {r.circuit_id: r for r in rep.circuit_reports}
+    m15 = by_id["CT-CCM-M15"].summary
+    assert math.isclose(m15["dv_pct"], 0.5237, abs_tol=1e-2)
+    assert math.isclose(m15["dv_cumulative_bt_pct"], 1.1036, abs_tol=1e-2)
+    assert math.isclose(m15["dv_cumulative_pct"], 1.1077, abs_tol=1e-2)
+    assert m15["dv_cumulative_ok"] is True
+
+
+def test_mt_unsupported_method_is_not_verified() -> None:
+    proj = build_demo_industrial_project()
+    cables = list(proj.cables)
+    cables[0] = replace(cables[0], method="H")
+    rep = _run(replace(proj, cables=tuple(cables)))
+    by_id = {r.circuit_id: r for r in rep.circuit_reports}
+    assert by_id["CT-MT-QGBT"].status == Status.NOT_VERIFIED.value

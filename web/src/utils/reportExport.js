@@ -48,7 +48,7 @@ export function buildCalculationReportHtml({ project = {}, busLoads = {}, calcMa
     const load = busLoads?.[bus.id];
     return row([bus.id, bus.name, bus.level, format(bus.voltage_kv, 3), bus.system,
       format(load?.p_total_kw), format(load?.q_total_kvar), format(load?.s_total_kva),
-      format(load?.power_factor), format(load?.current_a)]);
+      format(load?.power_factor), format(load?.i_total_a)]);
   });
   const calcRows = circuits.map((circuit) => {
     const calc = calcMap?.[circuit.id];
@@ -57,7 +57,7 @@ export function buildCalculationReportHtml({ project = {}, busLoads = {}, calcMa
     const origin = busById[circuit.from_bus_id]?.name || circuit.from_bus_id || DASH;
     return row([circuit.name || circuit.id, value(calc, "level") === DASH ? (busById[circuit.from_bus_id]?.level || DASH) : calc.level,
       origin, format(value(calc, "design_current_a")), format(value(summary, "selected_section_mm2", "cable_section_mm2") === DASH ? value(cable, "section_mm2") : value(summary, "selected_section_mm2", "cable_section_mm2")),
-      format(value(summary, "dv_pct")), format(value(summary, "l_max_m")), format(circuit.length_m ?? cable?.length_m ?? DASH), statusText(circuitStatus(circuit.id))]);
+      format(value(summary, "dv_pct")), format(value(summary, "l_max_m")), format(cable?.length_m ?? DASH), statusText(circuitStatus(circuit.id))]);
   });
 
   const safetyRows = circuits.map((circuit) => {
@@ -67,9 +67,19 @@ export function buildCalculationReportHtml({ project = {}, busLoads = {}, calcMa
       : "não verificado no motor atual";
     return row([circuit.name || circuit.id, statusText(circuitStatus(circuit.id)), checks]);
   });
-  const starts = circuits.flatMap((circuit) => (safetyMap?.[circuit.id]?.starting_scenarios || []).map((scenario) => row([
-    circuit.name || circuit.id, value(scenario, "method", "method_name"), format(value(scenario, "voltage_drop_pct", "dv_pct")), format(value(scenario, "acceleration_time_s", "t_acc_s")), statusText(value(scenario, "status")),
-  ])));
+  const starts = circuits.flatMap((circuit) => (safetyMap?.[circuit.id]?.starting_scenarios || []).map((scenario) => {
+    const hasFlags = typeof scenario?.voltage_ok === "boolean" && typeof scenario?.torque_ok === "boolean";
+    const startStatus = hasFlags
+      ? (scenario.voltage_ok && scenario.torque_ok ? "Atende" : "Não atende")
+      : "Pendente";
+    return row([
+      circuit.name || circuit.id,
+      value(scenario, "method", "method_name"),
+      format(value(scenario, "delta_v_exact_pct")),
+      format(value(scenario, "est_accel_time_s")),
+      startStatus,
+    ]);
+  }));
 
   const scenarioRows = scenarios.map((scenario) => row([
     scenario.name || DASH, statusText(scenario.overallStatus), scenario.lastRunAt || DASH,

@@ -139,6 +139,7 @@ def evaluate_mt_protection(
     pe_insulation: str = "EPR/XLPE",
     pe_separate: bool = True,
     icc_min_2f_ka: float | None = None,
+    pe_section_mm2: float | None = None,
     scenario: str = "Proteção e curto-circuito MT — seção 2.3",
 ) -> CalculationResult:
     """Executa verificações normativas de proteção e curto-circuito MT."""
@@ -171,7 +172,11 @@ def evaluate_mt_protection(
     icc_max_a = icc_3f_max_ka * 1000.0
     pe_adiab_valid = t_cc_s <= 5.0
     pe_s_min_mm2 = mt_pe_adiabatic_min_section_mm2(icc_max_a, t_cc_s, k_pe)
-    pe_t_max_s = mt_adiabatic_max_time_s(pe_s_min_mm2, k_pe, icc_max_a)
+    pe_t_max_s: float | None = None
+    if pe_section_mm2 is not None:
+        if pe_section_mm2 <= 0.0:
+            raise ValueError("pe_section_mm2 deve ser > 0.")
+        pe_t_max_s = mt_adiabatic_max_time_s(pe_section_mm2, k_pe, icc_max_a)
 
     verifications: list[Verification] = [
         Verification(
@@ -209,8 +214,9 @@ def evaluate_mt_protection(
         DerivedValue("icc_min_2f_ka", eff_icc_min_ka, "kA", "0,866×Icc_3F"),
         DerivedValue("k_pe", k_pe, "A·s½/mm²", "Tabela 41/42"),
         DerivedValue("pe_s_min_mm2", pe_s_min_mm2, "mm²", "sqrt(I²·t) / k"),
-        DerivedValue("pe_t_max_s", pe_t_max_s, "s", "(k·S / Icc)²"),
     ]
+    if pe_t_max_s is not None:
+        derived.append(DerivedValue("pe_t_max_s", pe_t_max_s, "s", "(k·S_pe / Icc)²"))
 
     inputs: list[InputValue] = [
         InputValue("S_sub", substation_kva, "kVA", Origin.ASSUMED, "Projeto"),
@@ -293,21 +299,7 @@ def evaluate_mt_protection(
         )
 
     # PE adiabático (t <= 5 s)
-    if pe_adiab_valid:
-        verifications.append(
-            Verification(
-                criterion="PE adiabático (6.4.3.1.1, t <= 5 s)",
-                status=Status.PASS,
-                value=pe_s_min_mm2,
-                unit="mm²",
-                standard=MT_PROT_STD_REF,
-                note=(
-                    f"Seção mínima calculada PE = {pe_s_min_mm2:.2f} mm² "
-                    f"(k = {k_pe:.0f}, t = {t_cc_s:.3f} s)."
-                ),
-            )
-        )
-    else:
+    if not pe_adiab_valid:
         verifications.append(
             Verification(
                 criterion="PE adiabático (6.4.3.1.1, t <= 5 s)",
@@ -325,6 +317,42 @@ def evaluate_mt_protection(
         warnings.append(
             "6.4.3.1.1: acima de 5 s o método adiabático simplificado não é "
             "aplicável; considere dissipação térmica com fabricante."
+        )
+    elif pe_section_mm2 is not None:
+        pe_ok = pe_section_mm2 >= pe_s_min_mm2 - 1e-9
+        verifications.append(
+            Verification(
+                criterion="PE adiabático (6.4.3.1.1, t <= 5 s)",
+                status=Status.PASS if pe_ok else Status.FAIL,
+                value=pe_section_mm2,
+                unit="mm²",
+                standard=MT_PROT_STD_REF,
+                lower_limit=pe_s_min_mm2,
+                note=(
+                    f"PE instalado = {pe_section_mm2:.2f} mm² vs "
+                    f"S_min = {pe_s_min_mm2:.2f} mm² "
+                    f"(t_max = {pe_t_max_s:.4f} s, k = {k_pe:.0f})."
+                ),
+            )
+        )
+    else:
+        verifications.append(
+            Verification(
+                criterion="PE adiabático (6.4.3.1.1, t <= 5 s)",
+                status=Status.NOT_VERIFIED,
+                value=pe_s_min_mm2,
+                unit="mm²",
+                standard=MT_PROT_STD_REF,
+                note=(
+                    f"S_min calculada = {pe_s_min_mm2:.2f} mm² "
+                    f"(k = {k_pe:.0f}, t = {t_cc_s:.3f} s); "
+                    "informe pe_section_mm2 instalada para verificar."
+                ),
+            )
+        )
+        warnings.append(
+            "6.4.3.1.1: informe pe_section_mm2 instalada para verificar "
+            "suportabilidade adiabática real do PE."
         )
 
     steps = (

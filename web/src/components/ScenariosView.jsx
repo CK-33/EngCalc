@@ -69,7 +69,7 @@ export default function ScenariosView({
     const cable = (selected.projectData?.cables || []).find(
       (cb) => cb.id === c.cable_id
     );
-    setEditLength(String(cable?.length_m ?? c.length_m ?? ""));
+    setEditLength(String(cable?.length_m ?? ""));
     setEditPowerKw(String(c.active_power_kw ?? ""));
     setEditPf(String(c.power_factor ?? ""));
   }, [editOpen, editCircuitId, selected]);
@@ -111,7 +111,7 @@ export default function ScenariosView({
     const cable = (selected.projectData?.cables || []).find(
       (cb) => cb.id === c.cable_id
     );
-    setEditLength(String(cable?.length_m ?? c.length_m ?? ""));
+    setEditLength(String(cable?.length_m ?? ""));
     setEditPowerKw(String(c.active_power_kw ?? ""));
     setEditPf(String(c.power_factor ?? ""));
   }

@@ -47,7 +47,8 @@ _STATUS_RANK = {
     Status.PASS.value: 0,
     Status.PASS_WITH_ASSUMPTIONS.value: 1,
     Status.NOT_VERIFIED.value: 2,
-    Status.FAIL.value: 3,
+    Status.INDETERMINATE_TOLERANCE.value: 3,
+    Status.FAIL.value: 4,
 }
 
 
@@ -60,7 +61,7 @@ class GridSafetyParams:
     r_x_network: float = 0.20
     trafo_z_pct: float = 4.5
     r_x_trafo: float = 0.25
-    bt_icc_bus_ka: float = 16.0
+    bt_icc_bus_ka: float | None = None
     bt_clearing_time_s: float = 0.15
     bt_k_pvc: float = 115.0
     bt_k_xlpe: float = 143.0
@@ -70,7 +71,7 @@ class GridSafetyParams:
     mt_icc_3f_max_ka: float = 10.0
     mt_icc_3f_remote_ka: float = 8.0
     mt_icc_min_2f_ka: float = 6.9
-    mt_k_phase_manufacturer: float = 143.0
+    mt_k_phase_manufacturer: float | None = None
     mt_t_cc_s: float = 0.5
     mt_i_pickup_a: float = 120.0
 
@@ -124,6 +125,65 @@ def _circuit_ib_a(
     return s_kva / bus.voltage_kv
 
 
+def _upstream_bt_impedance(bus_id: str, project: Project) -> Impedance:
+    """Soma impedâncias de cabos dos alimentadores BT a montante de `bus_id`."""
+    buses = project._bus_map()
+    cables = project._cable_map()
+    feeder_to_bus: dict[str, Circuit] = {}
+    for ct in project.circuits:
+        if ct.to_bus_id is not None and ct.to_bus_id not in feeder_to_bus:
+            feeder_to_bus[ct.to_bus_id] = ct
+
+    r_sum = 0.0
+    x_sum = 0.0
+    cur_id: str | None = bus_id
+    visited: set[str] = set()
+    while cur_id and cur_id not in visited:
+        visited.add(cur_id)
+        feeder = feeder_to_bus.get(cur_id)
+        if feeder is None:
+            break
+        from_bus = buses.get(feeder.from_bus_id)
+        if from_bus is None or from_bus.level != "BT":
+            break
+        cb = cables.get(feeder.cable_id or "")
+        if cb is not None and cb.length_m > 0.0:
+            z_cb = cable_impedance_ohm(cb.length_m, cb.r_ohm_km, cb.x_ohm_km)
+            r_sum += z_cb.r_ohm
+            x_sum += z_cb.x_ohm
+        cur_id = from_bus.id
+    return Impedance(r_ohm=r_sum, x_ohm=x_sum)
+
+
+def _compute_bt_bus_and_end_z(
+    bus: Bus,
+    cable: Any,
+    project: Project,
+    params: GridSafetyParams,
+) -> tuple[Impedance | None, Impedance | None]:
+    """Calcula `(z_bus, z_end)` em ohms usando rede + trafo + alimentadores BT."""
+    v_ll = bus.voltage_kv * 1000.0
+    if (
+        v_ll <= 0.0
+        or params.scc_mva <= 0.0
+        or params.substation_kva <= 0.0
+        or params.trafo_z_pct <= 0.0
+    ):
+        return None, None
+    z_net = network_impedance_ohm(v_ll, params.scc_mva, params.r_x_network)
+    z_tr = transformer_impedance_ohm(
+        v_ll, params.substation_kva, params.trafo_z_pct, params.r_x_trafo
+    )
+    z_up = _upstream_bt_impedance(bus.id, project)
+    z_bus = Impedance(
+        r_ohm=z_net.r_ohm + z_tr.r_ohm + z_up.r_ohm,
+        x_ohm=z_net.x_ohm + z_tr.x_ohm + z_up.x_ohm,
+    )
+    z_cb = cable_impedance_ohm(cable.length_m, cable.r_ohm_km, cable.x_ohm_km)
+    z_end = Impedance(r_ohm=z_bus.r_ohm + z_cb.r_ohm, x_ohm=z_bus.x_ohm + z_cb.x_ohm)
+    return z_bus, z_end
+
+
 def _eval_bt_safety(
     circuit: Circuit,
     bus: Bus,
@@ -148,7 +208,7 @@ def _eval_bt_safety(
     checks: dict[str, Any] = {"design_current_a": round(ib_a, 4)}
     module_ids: list[str] = ["1.4"]
 
-    # 1) Sobrecarga: Ib <= Ir (e Ir <= Iz_corr quando fornecido)
+    # 1) Sobrecarga: Ib <= Ir (e Ir <= Iz_corr / I2 <= 1,45*Iz quando fornecido)
     ib_le_ir = ib_a <= prot.rated_current_a + 1e-9
     checks["ib_le_ir"] = ib_le_ir
     checks["breaker_rated_a"] = prot.rated_current_a
@@ -159,24 +219,54 @@ def _eval_bt_safety(
         checks["iz_corr_a"] = round(iz_corr_override_a, 4)
         checks["ir_le_iz"] = ir_le_iz
         statuses.append(Status.PASS.value if ir_le_iz else Status.FAIL.value)
+        if prot.trip_factor_i2 is not None:
+            i2_a = prot.trip_factor_i2 * prot.rated_current_a
+            i2_ok = i2_a <= 1.45 * iz_corr_override_a + 1e-9
+            checks["i2_a"] = round(i2_a, 4)
+            checks["i2_le_145_iz"] = i2_ok
+            statuses.append(Status.PASS.value if i2_ok else Status.FAIL.value)
     else:
         statuses.append(Status.PASS_WITH_ASSUMPTIONS.value)
 
-    # 2) Capacidade de interrupção: Icu >= Icc_bus
-    icu_ok = prot.icu_ka >= params.bt_icc_bus_ka - 1e-9
-    checks["icu_ka"] = prot.icu_ka
-    checks["icc_bus_ka"] = params.bt_icc_bus_ka
-    checks["icu_ok"] = icu_ok
-    statuses.append(Status.PASS.value if icu_ok else Status.FAIL.value)
+    # 2) Impedância e Icc real no barramento e no fim do circuito
+    v_ll = bus.voltage_kv * 1000.0
+    z_bus, z_end = _compute_bt_bus_and_end_z(bus, cable, project, params)
+    denom = math.sqrt(3.0) if bus.system == "3F" else 1.0
+    icc_end_a: float | None = None
+    if z_end is not None and z_end.magnitude > 0.0:
+        icc_end_a = v_ll / (denom * z_end.magnitude)
+        checks["icc_end_ka"] = round(icc_end_a / 1000.0, 4)
 
-    # 3) Suportabilidade adiabática (com guarda explícita para t_cc > 5,0 s)
+    icc_bus_ka: float | None = None
+    if params.bt_icc_bus_ka is not None:
+        icc_bus_ka = params.bt_icc_bus_ka
+        checks["icc_bus_source"] = "override_manual"
+    elif z_bus is not None and z_bus.magnitude > 0.0:
+        icc_bus_ka = (v_ll / (denom * z_bus.magnitude)) / 1000.0
+        checks["icc_bus_source"] = "grafo_impedancias"
+    else:
+        checks["icc_bus_source"] = "indisponivel"
+
+    # 3) Capacidade de interrupção: Icu >= Icc_bus
+    checks["icu_ka"] = prot.icu_ka
+    if icc_bus_ka is None:
+        checks["icc_bus_ka"] = None
+        checks["icu_status"] = Status.NOT_VERIFIED.value
+        checks["icc_note"] = "Dados insuficientes de rede/trafo para calcular Icc."
+        statuses.append(Status.NOT_VERIFIED.value)
+    else:
+        icu_ok = prot.icu_ka >= icc_bus_ka - 1e-9
+        checks["icc_bus_ka"] = round(icc_bus_ka, 4)
+        checks["icu_ok"] = icu_ok
+        statuses.append(Status.PASS.value if icu_ok else Status.FAIL.value)
+
+    # 4) Suportabilidade adiabática (com guarda explícita para t_cc > 5,0 s)
     t_cc = (
         prot.clearing_time_s
         if prot.clearing_time_s is not None
         else params.bt_clearing_time_s
     )
     k_val = params.bt_k_pvc if cable.insulation == "PVC" else params.bt_k_xlpe
-    icc_a = params.bt_icc_bus_ka * 1000.0
     checks["clearing_time_s"] = t_cc
     checks["k_thermal"] = k_val
 
@@ -184,7 +274,12 @@ def _eval_bt_safety(
         checks["adiabatic_status"] = Status.NOT_VERIFIED.value
         checks["adiabatic_note"] = "t_cc > 5,0 s fora do domínio adiabático."
         statuses.append(Status.NOT_VERIFIED.value)
+    elif icc_bus_ka is None:
+        checks["adiabatic_status"] = Status.NOT_VERIFIED.value
+        checks["adiabatic_note"] = "Icc indisponível para verificação adiabática."
+        statuses.append(Status.NOT_VERIFIED.value)
     else:
+        icc_a = icc_bus_ka * 1000.0
         s_min = adiabatic_min_section_mm2(icc_a, t_cc, k_val)
         t_max = adiabatic_max_time_s(cable.section_mm2, k_val, icc_a)
         adia_ok = t_max >= t_cc - 1e-12
@@ -193,21 +288,31 @@ def _eval_bt_safety(
         checks["adiabatic_ok"] = adia_ok
         statuses.append(Status.PASS.value if adia_ok else Status.FAIL.value)
 
-    # 4) Partida de motor (BT 1.3) quando o circuito alimenta um MotorLoad
+    # 4b) Sensibilidade magnética no fim do cabo quando `magnetic_factor` existir
+    if prot.magnetic_factor is not None and icc_end_a is not None:
+        i_mag_a = prot.magnetic_factor * prot.rated_current_a
+        mag_ok = icc_end_a >= i_mag_a - 1e-9
+        checks["i_mag_a"] = round(i_mag_a, 2)
+        checks["mag_sens_end_ok"] = mag_ok
+        statuses.append(Status.PASS.value if mag_ok else Status.FAIL.value)
+
+    # 5) Partida de motor (BT 1.3) quando o circuito alimenta um MotorLoad
     scenarios: tuple[StartingMethodScenario, ...] = ()
     if circuit.motor_id is not None:
         module_ids.insert(0, "1.3")
         motor = project._motor_map()[circuit.motor_id]
-        v_ll = bus.voltage_kv * 1000.0
-        z_net = network_impedance_ohm(v_ll, params.scc_mva, params.r_x_network)
-        z_tr = transformer_impedance_ohm(
-            v_ll, params.substation_kva, params.trafo_z_pct, params.r_x_trafo
-        )
-        z_cb = cable_impedance_ohm(cable.length_m, cable.r_ohm_km, cable.x_ohm_km)
-        z_tot = Impedance(
-            z_net.r_ohm + z_tr.r_ohm + z_cb.r_ohm,
-            z_net.x_ohm + z_tr.x_ohm + z_cb.x_ohm,
-        )
+        if z_end is not None:
+            z_tot = z_end
+        else:
+            z_net = network_impedance_ohm(v_ll, params.scc_mva, params.r_x_network)
+            z_tr = transformer_impedance_ohm(
+                v_ll, params.substation_kva, params.trafo_z_pct, params.r_x_trafo
+            )
+            z_cb = cable_impedance_ohm(cable.length_m, cable.r_ohm_km, cable.x_ohm_km)
+            z_tot = Impedance(
+                z_net.r_ohm + z_tr.r_ohm + z_cb.r_ohm,
+                z_net.x_ohm + z_tr.x_ohm + z_cb.x_ohm,
+            )
         i_n = ib_a / max(circuit.demand_factor, 1e-9)
         i_lr = i_n * motor.ip_over_in
         omega_n = 2.0 * math.pi * motor.rated_speed_rpm / 60.0
@@ -215,6 +320,19 @@ def _eval_bt_safety(
         c_lr = c_nom * 1.8
         c_load = c_nom * params.bt_load_torque_ratio
         j_tot = motor.inertia_kg_m2 if motor.inertia_kg_m2 > 0.0 else 1.0
+        start_assumptions = [
+            "Conjugado de rotor bloqueado assumido como 1,8 × C_nom.",
+            "Soft-starter assumido com limite de corrente de 3,0 × In.",
+        ]
+        if motor.inertia_kg_m2 <= 0.0:
+            start_assumptions.append("Inércia ausente; assumido J_tot = 1,0 kg·m².")
+        checks["starting_assumptions"] = start_assumptions
+
+        if prot.magnetic_factor is not None:
+            i_mag_a = prot.magnetic_factor * prot.rated_current_a
+            start_imm_ok = i_mag_a >= 1.2 * i_lr - 1e-9
+            checks["start_immune_ok"] = start_imm_ok
+            statuses.append(Status.PASS.value if start_imm_ok else Status.FAIL.value)
 
         sc_list = compare_starting_methods(
             line_voltage_v=v_ll,
